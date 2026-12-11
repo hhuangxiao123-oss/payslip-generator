@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工资条批量生成器 · 免费本地版</title>
+<meta name="description" content="HR 每月发工资条：粘贴工资总表，自动认列、逐人验算，一人一张工资条，可打印、可打包下载。纯前端、数据不出浏览器、完全免费。">
+<style>
+:root{--accent:#0f766e;--accent-soft:#e6f4f2;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--red:#b91c1c;--red-soft:#fef2f2;--green:#15803d;--green-soft:#f0fdf4;--amber:#92400e;--amber-soft:#fffbeb}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--ink);background:#f8fafc;line-height:1.6}
+.wrap{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+header{padding:8px 0 4px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px;font-size:14px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}
+.badge{background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 12px;font-size:13px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 16px}
+.card h2{font-size:17px;margin:0 0 10px}
+.card h2 .step{display:inline-block;background:var(--accent);color:#fff;border-radius:999px;font-size:12px;padding:1px 9px;margin-right:6px;vertical-align:2px}
+.hint{color:var(--muted);font-size:13px;margin:0 0 10px}
+textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+input[type=text],input[type=month],select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;background:#fff;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row label{font-size:14px}
+.btn{display:inline-block;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 16px;font-size:14px;cursor:pointer}
+.btn:hover{border-color:#9ca3af}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#0d5c56}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btnrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+table.map{width:100%;border-collapse:collapse;font-size:14px}
+table.map th,table.map td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
+table.map th{color:var(--muted);font-weight:600;font-size:13px}
+table.map td code{background:#f3f4f6;border-radius:4px;padding:1px 6px;font-size:13px}
+.mapwrap{overflow-x:auto}
+.summary{border-radius:8px;padding:12px 14px;font-size:15px;margin:0 0 10px}
+.summary.ok{background:var(--green-soft);color:var(--green)}
+.summary.bad{background:var(--red-soft);color:var(--red)}
+.errlist{margin:0;padding-left:20px;font-size:14px}
+.errlist li{margin:3px 0}
+.errlist .who{font-weight:700}
+.warn{color:var(--amber)}
+.slip{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 16px;background:#fff}
+.slip.error{border-color:#fca5a5;background:var(--red-soft)}
+.slip h3{margin:0 0 2px;font-size:18px}
+.slip .meta{color:var(--muted);font-size:13px;margin:0 0 12px}
+.slip table{width:100%;border-collapse:collapse;font-size:14px}
+.slip td,.slip th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:right}
+.slip td:first-child,.slip th:first-child{text-align:left}
+.slip tr.total td{font-weight:700;border-top:2px solid var(--ink)}
+.slip .net{font-size:18px}
+.slip .errbox{color:var(--red);font-size:14px;margin:0 0 10px}
+.slip .oktag{color:var(--green);font-size:13px}
+.slip .excluded{color:var(--red);font-size:13px;font-weight:700}
+.slip .note{color:var(--muted);font-size:12px;margin:12px 0 0}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px;margin-top:8px}
+footer p{margin:6px 0}
+.hidden{display:none!important}
+@media (max-width:600px){h1{font-size:22px}.card{padding:14px}.slip{padding:14px}}
+@media print{
+  body{background:#fff}
+  .wrap{max-width:none;padding:0}
+  header,.badges,#step-input,#step-meta,#step-map,#step-verify,#export,#howto,footer,.btnrow{display:none!important}
+  .card{border:none;padding:0;margin:0}
+  .slip{border:1px solid #999;border-radius:0;page-break-after:always;margin:0 0 0}
+  .slip:last-child{page-break-after:auto}
+  .slip.error{display:none!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>工资条批量生成器</h1>
+<p class="sub">HR 每月发工资条：粘贴工资总表，自动认列、逐人验算，一人一张，可打印、可打包下载。</p>
+<div class="badges"><span class="badge">完全免费</span><span class="badge">纯前端 · 无后端</span><span class="badge">数据不出浏览器</span><span class="badge">无需注册</span></div>
+</header>
+
+<section class="card" id="step-input">
+<h2><span class="step">1</span>粘贴工资总表</h2>
+<p class="hint">从 Excel 里复制整张表（含表头）粘贴到下面，或上传 CSV 文件。数据只在您的浏览器里处理，不会上传到任何服务器。</p>
+<textarea id="paste" placeholder="例如：&#10;姓名&#9;工号&#9;基本工资&#9;绩效奖金&#9;社保&#9;实发&#10;张三&#9;001&#9;6000&#9;1500&#9;800&#9;6700"></textarea>
+<div class="btnrow">
+<label class="btn">上传 CSV 文件<input type="file" id="file" accept=".csv,.txt,.tsv" class="hidden"></label>
+<button class="btn" id="btn-demo" type="button">填入示例数据（5 人）</button>
+<button class="btn" id="btn-clear" type="button">清空</button>
+</div>
+</section>
+
+<section class="card" id="step-meta">
+<h2><span class="step">2</span>公司与发薪月份</h2>
+<div class="row">
+<label>公司名称 <input type="text" id="company" value="示例科技有限公司" style="width:220px"></label>
+<label>发薪月份 <input type="month" id="month" value="2026-11"></label>
+<label><input type="checkbox" id="has-header" checked> 第一行是表头</label>
+</div>
+</section>
+
+<section class="card hidden" id="step-map">
+<h2><span class="step">3</span>列映射 <span style="color:var(--muted);font-size:13px;font-weight:400">（已按列名自动识别，可手动改）</span></h2>
+<div class="mapwrap"><table class="map"><thead><tr><th>列名</th><th>示例值</th><th>角色</th></tr></thead><tbody id="map-body"></tbody></table></div>
+<p class="hint">角色说明：<b>应发项目</b>是工资组成部分（基本工资、绩效、奖金等），会加总核对应发合计；<b>扣款项目</b>是社保、公积金、个税等，会加总核对扣款合计；不用的列选<b>忽略</b>。</p>
+</section>
+
+<section class="card hidden" id="step-verify">
+<h2><span class="step">4</span>逐人验算</h2>
+<div id="verify-summary"></div>
+<ul class="errlist" id="verify-errors"></ul>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。</p>
+</section>
+
+<section class="card hidden" id="step-slips">
+<h2><span class="step">5</span>工资条预览</h2>
+<div id="slips"></div>
+</section>
+
+<section class="card hidden" id="export">
+<h2>导出</h2>
+<p class="hint" id="export-hint"></p>
+<div class="btnrow">
+<button class="btn primary" id="btn-print" type="button">打印全部（仅校验通过）</button>
+<button class="btn primary" id="btn-zip" type="button">下载 ZIP 打包（每人一个文件，仅校验通过）</button>
+<button class="btn" id="btn-csv" type="button">下载核对表 CSV</button>
+</div>
+</section>
+
+<section class="card" id="howto">
+<h2>怎么用</h2>
+<p class="hint">1）在 Excel 里打开工资总表，全选复制，粘贴到上面；2）检查列映射是否认对；3）看验算结果，标红的行先在总表里改对；4）打印或下载 ZIP 发给每个人。打印时每人一页，可在打印对话框选“另存为 PDF”。</p>
+</section>
+
+<footer>
+<p><b>免责声明：</b>本工具只做拆分与加减校验，不计算个税、社保、公积金；校验通过不代表工资核算正确，请以财务核算结果为准。</p>
+<p><b>隐私：</b>全部计算都在您的浏览器本地完成，工资数据不会上传到任何服务器；关闭页面即消失，本站不保存。</p>
+<p>免费工具 · 反馈请到 GitHub 仓库提 issue。</p>
+</footer>
+</div>
+<script>
+"use strict";
+/* 工资条批量生成器 · 纯前端单文件
+ * 纯逻辑函数不依赖 DOM（挂在 window.Payslip 上，Node 可直接测）；
+ * DOM 部分只在 document 存在时初始化。数据全程只在浏览器本地处理。 */
+const ROOT = typeof window !== "undefined" ? window : globalThis;
+
+const ROLE_LABEL = {name:"姓名",code:"工号",income:"应发项目",deduct:"扣款项目",incomeTotal:"应发合计",deductTotal:"扣款合计",net:"实发",ignore:"忽略"};
+
+/* ---------- 解析：自动识别 TSV（Excel 粘贴）或 CSV ---------- */
+function parseDelimited(text){
+  const clean = String(text == null ? "" : text).replace(/\r\n?/g, "\n");
+  const lines = clean.split("\n").filter(function(l){ return l.trim() !== ""; });
+  if(lines.length === 0) return [];
+  let tabs = 0, commas = 0;
+  lines.slice(0, 3).forEach(function(l){ tabs += (l.match(/\t/g) || []).length; commas += (l.match(/,/g) || []).length; });
+  const delim = tabs >= commas && tabs > 0 ? "\t" : ",";
+  return lines.map(function(line){ return parseLine(line, delim); });
+}
+function parseLine(line, delim){
+  const out = []; let cur = "", inQ = false;
+  for(let i = 0; i < line.length; i++){
+    const ch = line[i];
+    if(inQ){
+      if(ch === '"'){
+        if(line[i+1] === '"'){ cur += '"'; i++; } else { inQ = false; }
+      } else { cur += ch; }
+    } else if(ch === '"'){ inQ = true; }
+    else if(ch === delim){ out.push(cur); cur = ""; }
+    else { cur += ch; }
+  }
+  out.push(cur);
+  return out.map(function(c){ return c.trim(); });
+}
+
+/* ---------- 金额：按分取整，避免 0.1 + 0.2 类误差 ---------- */
+function parseMoney(raw){
+  if(raw == null) return {valid:true, cents:0, empty:true};
+  let s = String(raw).trim();
+  if(s === "") return {valid:true, cents:0, empty:true};
+  s = s.replace(/[¥￥,\s ]/g, "").replace(/^（(.*)）$/, "-$1").replace(/^\((.*)\)$/, "-$1");
+  if(s === "") return {valid:true, cents:0, empty:true};
+  const n = Number(s);
+  if(!isFinite(n)) return {valid:false, cents:0, empty:false};
+  return {valid:true, cents:Math.round(n * 100), empty:false};
+}
+function fmt(cents){
+  const neg = cents < 0;
+  const abs = Math.abs(cents);
+  const s = (abs / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return (neg ? "-" : "") + s;
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+/* ---------- 列角色自动识别 ---------- */
+function guessRole(header, samples){
+  const h = String(header == null ? "" : header).trim();
+  if(/姓名|name/i.test(h)) return "name";
+  if(/工号|员工号|员工编号|编号|工牌/i.test(h)) return "code";
+  if(/应发合计|应发总额|应发总计|应发工资/.test(h)) return "incomeTotal";
+  if(/扣款合计|扣除合计|扣款总额|代扣合计|扣除总额/.test(h)) return "deductTotal";
+  if(/实发|到手/.test(h)) return "net";
+  if(/社保|公积金|个税|所得税|扣款|扣除|迟到|缺勤|请假|代扣|水电|住宿|罚款|旷工/.test(h)) return "deduct";
+  if(/工资|奖金|补贴|绩效|加班|全勤|津贴|提成|工龄|岗位|基本|底薪|补助|餐补|交通|话补|夜班|高温|职务/.test(h)) return "income";
+  return "ignore"; /* 认不出的列默认忽略，不瞎猜进金额，宁可让用户手动改 */
+}
+
+/* ---------- 逐人验算 ---------- */
+function verifyRows(columns, dataRows){
+  const persons = [];
+  const seen = {}; /* 姓名|工号 -> 行号 */
+  dataRows.forEach(function(row, idx){
+    const rowNo = idx + 1;
+    const p = {rowNo:rowNo, name:"", code:"", incomeItems:[], deductItems:[],
+               incomeTotal:null, deductTotal:null, net:null, errors:[], warnings:[]};
+    columns.forEach(function(col, j){
+      const raw = row[j] == null ? "" : row[j];
+      const role = col.role;
+      if(role === "name"){ p.name = String(raw).trim(); }
+      else if(role === "code"){ p.code = String(raw).trim(); }
+      else if(role === "income" || role === "deduct"){
+        const m = parseMoney(raw);
+        if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
+        else if(!m.empty){ (role === "income" ? p.incomeItems : p.deductItems).push({label:col.header, cents:m.cents}); }
+      }
+      else if(role === "incomeTotal" || role === "deductTotal" || role === "net"){
+        const m = parseMoney(raw);
+        if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
+        else if(!m.empty){
+          if(role === "incomeTotal") p.incomeTotal = m.cents;
+          else if(role === "deductTotal") p.deductTotal = m.cents;
+          else p.net = m.cents;
+        }
+      }
+    });
+    if(!p.name) p.errors.push("姓名为空，无法生成");
+    const incomeSum = p.incomeItems.reduce(function(a, it){ return a + it.cents; }, 0);
+    const deductSum = p.deductItems.reduce(function(a, it){ return a + it.cents; }, 0);
+    p.incomeSum = incomeSum; p.deductSum = deductSum;
+    if(p.incomeTotal != null && incomeSum !== p.incomeTotal)
+      p.errors.push("应发合计不符：按明细合计应为 " + fmt(incomeSum) + "，表里是 " + fmt(p.incomeTotal) + "，差 " + fmt(incomeSum - p.incomeTotal));
+    if(p.deductTotal != null && deductSum !== p.deductTotal)
+      p.errors.push("扣款合计不符：按明细合计应为 " + fmt(deductSum) + "，表里是 " + fmt(p.deductTotal) + "，差 " + fmt(deductSum - p.deductTotal));
+    if(p.net != null){
+      const expected = (p.incomeTotal != null ? p.incomeTotal : incomeSum) - (p.deductTotal != null ? p.deductTotal : deductSum);
+      if(expected !== p.net)
+        p.errors.push("实发不符：按表计算应为 " + fmt(expected) + "，表里是 " + fmt(p.net) + "，差 " + fmt(p.net - expected));
+    }
+    if(p.name){
+      const key = p.name + "|" + p.code;
+      if(seen[key] != null) p.errors.push("与第 " + seen[key] + " 行疑似重复（同名同工号），请确认不是同一人被算了两次");
+      else {
+        seen[key] = rowNo;
+        const sameName = persons.some(function(q){ return q.name === p.name; });
+        if(sameName) p.warnings.push("与前面某行同名（工号不同），请确认不是同一个人");
+      }
+    }
+    p.ok = p.errors.length === 0;
+    persons.push(p);
+  });
+  return {persons:persons,
+          okCount:persons.filter(function(p){ return p.ok; }).length,
+          errCount:persons.filter(function(p){ return !p.ok; }).length};
+}
+
+/* ---------- ZIP（STORE 方式，无压缩，纯 JS，不依赖 CDN） ---------- */
+function crc32(buf){
+  if(!crc32.table){
+    const t = new Uint32Array(256);
+    for(let n = 0; n < 256; n++){
+      let c = n;
+      for(let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    crc32.table = t;
+  }
+  let crc = 0xFFFFFFFF;
+  for(let i = 0; i < buf.length; i++) crc = crc32.table[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function utf8(str){
+  if(typeof TextEncoder !== "undefined") return new TextEncoder().encode(str);
+  return Buffer.from(str, "utf8"); /* Node 兜底 */
+}
+function buildZip(files){
+  const enc = utf8;
+  const chunks = []; const central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+  const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+  files.forEach(function(f){
+    const nameB = enc(f.name), dataB = enc(f.content);
+    const crc = crc32(dataB);
+    const lh = new Uint8Array(30);
+    const dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0x0800, true);
+    dv.setUint16(8, 0, true); dv.setUint16(10, dosTime, true); dv.setUint16(12, dosDate, true);
+    dv.setUint32(14, crc, true); dv.setUint32(18, dataB.length, true); dv.setUint32(22, dataB.length, true);
+    dv.setUint16(26, nameB.length, true); dv.setUint16(28, 0, true);
+    chunks.push(lh, nameB, dataB);
+    const ch = new Uint8Array(46);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true); cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true); cv.setUint32(16, crc, true);
+    cv.setUint32(20, dataB.length, true); cv.setUint32(24, dataB.length, true);
+    cv.setUint16(28, nameB.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    central.push(ch, nameB);
+    offset += 30 + nameB.length + dataB.length;
+  });
+  const centralSize = central.reduce(function(a, c){ return a + c.length; }, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true); ev.setUint32(16, offset, true);
+  const total = offset + centralSize + 22;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  chunks.concat(central).concat([end]).forEach(function(c){ out.set(c, pos); pos += c.length; });
+  return out;
+}
+
+/* ---------- 单人工资条 HTML（ZIP 里每人一个文件） ---------- */
+function slipHTML(p, meta){
+  const rows = [];
+  p.incomeItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td>" + fmt(it.cents) + "</td></tr>"); });
+  p.deductItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td>-" + fmt(it.cents) + "</td></tr>"); });
+  const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
+  const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
+  const net = p.net != null ? p.net : income - deduct;
+  return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
+    "<title>" + esc(p.name) + " " + esc(meta.month) + "工资条</title>" +
+    "<style>body{font-family:sans-serif;color:#1f2937;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.6}" +
+    "h1{font-size:20px}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #e5e7eb;padding:6px 4px;text-align:right}" +
+    "td:first-child{text-align:left}.total td{font-weight:700;border-top:2px solid #1f2937}.net{font-size:18px}" +
+    ".muted{color:#6b7280;font-size:13px}</style></head><body>" +
+    "<h1>" + esc(meta.company) + " 工资条</h1>" +
+    "<p class=\"muted\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") + " · 发薪月份 " + esc(meta.month) + "</p>" +
+    "<table>" + rows.join("") +
+    "<tr class=\"total\"><td>应发合计</td><td>" + fmt(income) + "</td></tr>" +
+    "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
+    "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
+    "<p class=\"muted\">本工资条仅供个人核对；如有疑问请联系财务。</p></body></html>";
+}
+function checkCSV(persons){
+  const lines = ["\uFEFF姓名,工号,应发合计,扣款合计,实发,校验结果"];
+  persons.forEach(function(p){
+    const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
+    const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
+    const net = p.net != null ? p.net : income - deduct;
+    const res = p.ok ? "通过" : "不通过：" + p.errors.join("；");
+    lines.push([p.name, p.code, fmt(income), fmt(deduct), fmt(net), "\"" + res.replace(/"/g, "\"\"") + "\""].join(","));
+  });
+  return lines.join("\n");
+}
+
+ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
+  guessRole:guessRole, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
+  checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
+/* ---------- 界面 ---------- */
+const DEMO_TSV = [
+"姓名\t工号\t基本工资\t岗位工资\t绩效奖金\t加班费\t社保\t公积金\t个税\t应发合计\t扣款合计\t实发",
+"张伟\t001\t6000\t2000\t1500\t500\t800\t600\t300\t10000\t1700\t8300",
+"李娜\t002\t5500\t1500\t1200\t300\t700\t500\t200\t8500\t1400\t7100",
+"王强\t003\t7000\t2500\t2000\t800\t900\t700\t400\t12300\t2000\t10300",
+"刘洋\t004\t4800\t1200\t800\t200\t600\t400\t100\t7000\t1100\t5900",
+"陈静\t005\t5200\t1800\t1000\t400\t650\t450\t180\t8400\t1280\t7070"
+].join("\n");
+
+let state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
+
+function $(id){ return document.getElementById(id); }
+function show(id){ $(id).classList.remove("hidden"); }
+function hide(id){ $(id).classList.add("hidden"); }
+
+function run(){
+  const text = $("paste").value;
+  const allRows = parseDelimited(text);
+  if(allRows.length === 0){
+    ["step-map","step-verify","step-slips","export"].forEach(hide);
+    state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
+    return;
+  }
+  const hasHeader = $("has-header").checked;
+  const headers = hasHeader ? allRows[0] : allRows[0].map(function(_, i){ return "第" + (i + 1) + "列"; });
+  const dataRows = hasHeader ? allRows.slice(1) : allRows;
+  const columns = headers.map(function(h, j){
+    const samples = dataRows.slice(0, 5).map(function(r){ return r[j] == null ? "" : r[j]; });
+    return {header:h, role:guessRole(h, samples)};
+  });
+  state.columns = columns; state.dataRows = dataRows;
+  renderMap();
+  verifyAndRender();
+  show("step-map");
+}
+function renderMap(){
+  const tb = $("map-body");
+  tb.innerHTML = "";
+  state.columns.forEach(function(col, j){
+    const tr = document.createElement("tr");
+    const sample = (state.dataRows[0] || [])[j] || "";
+    tr.innerHTML = "<td><code></code></td><td></td><td></td>";
+    tr.children[0].firstChild.textContent = col.header;
+    tr.children[1].textContent = sample;
+    const sel = document.createElement("select");
+    Object.keys(ROLE_LABEL).forEach(function(r){
+      const o = document.createElement("option");
+      o.value = r; o.textContent = ROLE_LABEL[r];
+      if(r === col.role) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener("change", function(){ col.role = sel.value; verifyAndRender(); });
+    tr.children[2].appendChild(sel);
+    tb.appendChild(tr);
+  });
+}
+function verifyAndRender(){
+  const res = verifyRows(state.columns, state.dataRows);
+  state.persons = res.persons; state.okCount = res.okCount; state.errCount = res.errCount;
+  const sum = $("verify-summary");
+  if(res.persons.length === 0){
+    sum.className = "summary bad"; sum.textContent = "没有读到有效数据行，请检查粘贴内容。";
+    $("verify-errors").innerHTML = "";
+  } else if(res.errCount === 0){
+    sum.className = "summary ok";
+    sum.textContent = "共 " + res.persons.length + " 人，全部校验通过，可以打印或打包。";
+    $("verify-errors").innerHTML = "";
+  } else {
+    sum.className = "summary bad";
+    sum.textContent = "共 " + res.persons.length + " 人，其中 " + res.okCount + " 人通过，" + res.errCount + " 人有误（已标红，不进入打印与打包）。";
+    const ul = $("verify-errors");
+    ul.innerHTML = "";
+    res.persons.filter(function(p){ return !p.ok; }).forEach(function(p){
+      const li = document.createElement("li");
+      li.innerHTML = "<span class=\"who\"></span>";
+      li.firstChild.textContent = (p.name || "第 " + p.rowNo + " 行") + "：";
+      li.appendChild(document.createTextNode(" " + p.errors.join("；")));
+      ul.appendChild(li);
+    });
+    res.persons.filter(function(p){ return p.ok && p.warnings.length; }).forEach(function(p){
+      const li = document.createElement("li");
+      li.className = "warn";
+      li.textContent = (p.name || "第 " + p.rowNo + " 行") + "提醒：" + p.warnings.join("；");
+      ul.appendChild(li);
+    });
+  }
+  show("step-verify");
+  renderSlips();
+  show("step-slips");
+  const hint = $("export-hint");
+  hint.textContent = "将导出 " + res.okCount + " 张校验通过的工资条" + (res.errCount ? "；" + res.errCount + " 张有误的不会导出，请先修正数据。" : "。");
+  $("btn-print").disabled = res.okCount === 0;
+  $("btn-zip").disabled = res.okCount === 0;
+  $("btn-csv").disabled = res.persons.length === 0;
+  show("export");
+}
+function meta(){
+  return {company:$("company").value.trim() || "公司", month:$("month").value || ""};
+}
+function renderSlips(){
+  const box = $("slips");
+  box.innerHTML = "";
+  const m = meta();
+  state.persons.forEach(function(p){
+    const div = document.createElement("div");
+    div.className = "slip" + (p.ok ? "" : " error");
+    const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
+    const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
+    const net = p.net != null ? p.net : income - deduct;
+    let rows = "";
+    p.incomeItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td>" + fmt(it.cents) + "</td></tr>"; });
+    p.deductItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td>-" + fmt(it.cents) + "</td></tr>"; });
+    div.innerHTML =
+      "<h3>" + esc(m.company) + " 工资条</h3>" +
+      "<p class=\"meta\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") + " · 发薪月份 " + esc(m.month) + "</p>" +
+      (p.ok
+        ? "<p class=\"oktag\">✓ 校验通过</p>"
+        : "<p class=\"errbox\">✕ 校验不通过，未进入打印与打包：<br>" + esc(p.errors.join("；")) + "</p>") +
+      "<table>" + rows +
+      "<tr class=\"total\"><td>应发合计</td><td>" + fmt(income) + "</td></tr>" +
+      "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
+      "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
+      (p.ok ? "" : "<p class=\"excluded\">此张有误，不打印、不打包</p>") +
+      "<p class=\"note\">本工资条仅供个人核对；如有疑问请联系财务。</p>";
+    box.appendChild(div);
+  });
+}
+function downloadBlob(blob, filename){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function init(){
+  let timer = null;
+  $("paste").addEventListener("input", function(){
+    clearTimeout(timer);
+    timer = setTimeout(run, 300);
+  });
+  $("has-header").addEventListener("change", run);
+  $("company").addEventListener("input", function(){ if(state.persons.length) renderSlips(); });
+  $("month").addEventListener("change", function(){ if(state.persons.length) renderSlips(); });
+  $("file").addEventListener("change", function(ev){
+    const f = ev.target.files && ev.target.files[0];
+    if(!f) return;
+    const rd = new FileReader();
+    rd.onload = function(){
+      const buf = rd.result;
+      let text = "";
+      try { text = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
+      catch(e){ text = new TextDecoder("gbk").decode(buf); }
+      $("paste").value = text;
+      run();
+    };
+    rd.readAsArrayBuffer(f);
+  });
+  $("btn-demo").addEventListener("click", function(){ $("paste").value = DEMO_TSV; run(); });
+  $("btn-clear").addEventListener("click", function(){
+    $("paste").value = "";
+    ["step-map","step-verify","step-slips","export"].forEach(hide);
+    state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
+  });
+  $("btn-print").addEventListener("click", function(){ window.print(); });
+  $("btn-zip").addEventListener("click", function(){
+    const m = meta();
+    const ok = state.persons.filter(function(p){ return p.ok; });
+    const files = ok.map(function(p, i){
+      const n = String(i + 1).padStart(2, "0") + "-" + p.name + "-" + (m.month || "工资") + "工资条.html";
+      return {name:n, content:slipHTML(p, m)};
+    });
+    const zip = buildZip(files);
+    downloadBlob(new Blob([zip], {type:"application/zip"}), "工资条-" + (m.month || "") + ".zip");
+  });
+  $("btn-csv").addEventListener("click", function(){
+    downloadBlob(new Blob([checkCSV(state.persons)], {type:"text/csv;charset=utf-8"}), "工资条核对表.csv");
+  });
+  if(location.hash === "#demo"){ $("paste").value = DEMO_TSV; run(); }
+}
+if(typeof document !== "undefined") init();
+</script>
+</body>
+</html>

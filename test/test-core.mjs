@@ -1,0 +1,119 @@
+// 工资条生成器 · 核心逻辑测试
+// 读 index.html 里同一份 <script>，在 vm 里跑（无 DOM，UI 初始化自动跳过），
+// 断言解析/映射/验算/ZIP/工资条 HTML。任一失败即非零退出。
+import fs from "node:fs";
+import vm from "node:vm";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(dir, "..");
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+const m = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!m) { console.error("FAIL: index.html 里没找到 <script>"); process.exit(1); }
+
+const sandbox = { window: {}, TextEncoder, console };
+vm.createContext(sandbox);
+vm.runInContext(m[1], sandbox);
+const P = sandbox.window.Payslip;
+if (!P) { console.error("FAIL: window.Payslip 未导出"); process.exit(1); }
+
+let pass = 0, fail = 0;
+function t(name, cond, extra) {
+  if (cond) { pass++; console.log("PASS " + name); }
+  else { fail++; console.log("FAIL " + name + (extra ? " :: " + extra : "")); }
+}
+function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+// --- 1. TSV 解析（Excel 粘贴） ---
+const demo = fs.readFileSync(path.join(root, "index.html"), "utf8")
+  .match(/const DEMO_TSV = \[([\s\S]*?)\]\.join\("\\n"\)/);
+const demoTsv = eval("[" + demo[1] + "]").join("\n");
+const tsvRows = P.parseDelimited(demoTsv);
+t("TSV 解析 6 行 12 列", tsvRows.length === 6 && tsvRows[0].length === 12, JSON.stringify([tsvRows.length, tsvRows[0] && tsvRows[0].length]));
+t("TSV 表头首格是姓名", tsvRows[0][0] === "姓名", tsvRows[0][0]);
+
+// --- 2. CSV 解析（含引号、¥、千分位） ---
+const csvText = fs.readFileSync(path.join(root, "test-data", "test-5.csv"), "utf8");
+const csvRows = P.parseDelimited(csvText);
+t("CSV 解析 6 行 12 列", csvRows.length === 6 && csvRows[0].length === 12);
+t("CSV 引号字段保留 ¥5,500.00", csvRows[2][2] === "¥5,500.00", csvRows[2][2]);
+t("CSV 引号内逗号不切分", eq(P.parseDelimited('a,"b,c",d')[0], ["a", "b,c", "d"]));
+
+// --- 3. 金额解析与格式化 ---
+t("parseMoney ¥8,500.00 = 850000 分", P.parseMoney("¥8,500.00").cents === 850000);
+t("parseMoney 1,234.5 = 123450 分", P.parseMoney(" 1,234.5 ").cents === 123450);
+t("parseMoney 空串算 0 不报错", P.parseMoney("").valid && P.parseMoney("").cents === 0);
+t("parseMoney abc 判无效", P.parseMoney("abc").valid === false);
+t("fmt 712000 = 7,120.00", P.fmt(712000) === "7,120.00", P.fmt(712000));
+t("fmt -5000 = -50.00", P.fmt(-5000) === "-50.00", P.fmt(-5000));
+
+// --- 4. 列角色自动识别 ---
+const headers = csvRows[0];
+const expectedRoles = ["name","code","income","income","income","income","deduct","deduct","deduct","incomeTotal","deductTotal","net"];
+const gotRoles = headers.map((h) => P.guessRole(h, []));
+t("12 列角色全认对", eq(gotRoles, expectedRoles), JSON.stringify(gotRoles));
+t("未知数字列默认忽略不瞎猜", P.guessRole("备注1", ["123"]) === "ignore");
+t("未知文本列默认忽略", P.guessRole("部门", ["销售部"]) === "ignore");
+
+// --- 5. 逐人验算：5 人 CSV，4 通过 1 报错（陈静） ---
+const columns = headers.map((h, j) => ({
+  header: h, role: P.guessRole(h, csvRows.slice(1, 4).map((r) => r[j])),
+}));
+const res = P.verifyRows(columns, csvRows.slice(1));
+t("验算共 5 人", res.persons.length === 5);
+t("验算 4 通过 1 有误", res.okCount === 4 && res.errCount === 1, res.okCount + "/" + res.errCount);
+const chen = res.persons.find((p) => p.name === "陈静");
+t("陈静被标红拦住", chen && !chen.ok, chen && JSON.stringify(chen.errors));
+t("陈静报错含“实发不符”", chen && chen.errors.some((e) => e.includes("实发不符")), chen && chen.errors.join(";"));
+t("陈静报错含正确值 7,120.00", chen && chen.errors.some((e) => e.includes("7,120.00")), chen && chen.errors.join(";"));
+t("陈静报错含差 -50.00", chen && chen.errors.some((e) => e.includes("-50.00")), chen && chen.errors.join(";"));
+t("其余 4 人全部通过", res.persons.filter((p) => p.name !== "陈静").every((p) => p.ok));
+
+// --- 6. 应发合计对不上也要拦 ---
+const cols2 = columns.map((c) => ({ ...c }));
+const rows2 = csvRows.slice(1).map((r) => r.slice());
+rows2[0][9] = "9999"; // 张伟应发合计改错
+const res2 = P.verifyRows(cols2, rows2);
+t("应发合计错被拦住", res2.persons[0].errors.some((e) => e.includes("应发合计不符")), res2.persons[0].errors.join(";"));
+
+// --- 7. 同名同工号疑似重复要拦 ---
+const rows3 = csvRows.slice(1).map((r) => r.slice());
+rows3.push(rows3[0].slice());
+const res3 = P.verifyRows(columns, rows3);
+t("重复行被拦住", res3.persons[5].errors.some((e) => e.includes("疑似重复")), res3.persons[5].errors.join(";"));
+
+// --- 8. ZIP：结构、条目数、CRC、解包内容 ---
+const meta = { company: "示例科技有限公司", month: "2026-11" };
+const okPersons = res.persons.filter((p) => p.ok);
+const files = okPersons.map((p, i) => ({
+  name: String(i + 1).padStart(2, "0") + "-" + p.name + "-2026-11工资条.html",
+  content: P.slipHTML(p, meta),
+}));
+const zip = P.buildZip(files);
+t("ZIP 以 PK 开头", zip[0] === 0x50 && zip[1] === 0x4b);
+const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+const eocd = zip.length - 22;
+t("ZIP 结束记录签名正确", dv.getUint32(eocd, true) === 0x06054b50);
+t("ZIP 条目数 = 4", dv.getUint16(eocd + 8, true) === 4);
+// 解第一个条目（STORE 无压缩，直接取数据比对 CRC 与内容）
+const lhSig = dv.getUint32(0, true);
+t("ZIP 首个本地文件头签名正确", lhSig === 0x04034b50);
+const nameLen = dv.getUint16(26, true), extraLen = dv.getUint16(28, true);
+const dataLen = dv.getUint32(18, true), storedCrc = dv.getUint32(14, true);
+const dataStart = 30 + nameLen + extraLen;
+const data = zip.slice(dataStart, dataStart + dataLen);
+t("ZIP 首条目 CRC 与内容一致", P.crc32(data) === storedCrc);
+const firstText = new TextDecoder().decode(data);
+t("ZIP 首个工资条含姓名与实发", firstText.includes("张伟") && firstText.includes("8,300.00"), firstText.slice(0, 120));
+
+// --- 9. 工资条 HTML 与核对表 ---
+const slip = P.slipHTML(res.persons[0], meta);
+t("工资条含公司/月份/姓名", slip.includes("示例科技有限公司") && slip.includes("2026-11") && slip.includes("张伟"));
+const csv = P.checkCSV(res.persons);
+t("核对表 6 行（表头+5人）", csv.split("\n").length === 6);
+t("核对表陈静行标不通过", csv.split("\n").some((l) => l.includes("陈静") && l.includes("不通过")));
+t("核对表含 BOM", csv.charCodeAt(0) === 0xfeff);
+
+console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
+process.exit(fail ? 1 : 0);
