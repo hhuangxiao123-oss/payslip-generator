@@ -100,7 +100,8 @@ footer p{margin:6px 0}
 <section class="card hidden" id="step-map">
 <h2><span class="step">3</span>列映射 <span style="color:var(--muted);font-size:13px;font-weight:400">（已按列名自动识别，可手动改）</span></h2>
 <div class="mapwrap"><table class="map"><thead><tr><th>列名</th><th>示例值</th><th>角色</th></tr></thead><tbody id="map-body"></tbody></table></div>
-<p class="hint">角色说明：<b>应发项目</b>是工资组成部分（基本工资、绩效、奖金等），会加总核对应发合计；<b>扣款项目</b>是社保、公积金、个税等，会加总核对扣款合计；不用的列选<b>忽略</b>。</p>
+<p class="hint">角色说明：<b>应发项目</b>是工资组成部分（基本工资、绩效、奖金等），会加总核对应发合计；<b>扣款项目</b>是社保、公积金、个税等，会加总核对扣款合计；不用的列选<b>忽略</b>。手动改过的映射会记在浏览器里，下个月同一列名自动沿用；只记列名和角色，不保存任何工资数据。</p>
+<div class="btnrow"><button class="btn" id="btn-clear-map" type="button">清除已记住的列映射</button></div>
 </section>
 
 <section class="card hidden" id="step-verify">
@@ -205,6 +206,15 @@ function guessRole(header, samples){
   if(/社保|公积金|个税|所得税|扣款|扣除|迟到|缺勤|请假|代扣|水电|住宿|罚款|旷工/.test(h)) return "deduct";
   if(/工资|奖金|补贴|绩效|加班|全勤|津贴|提成|工龄|岗位|基本|底薪|补助|餐补|交通|话补|夜班|高温|职务/.test(h)) return "income";
   return "ignore"; /* 认不出的列默认忽略，不瞎猜进金额，宁可让用户手动改 */
+}
+/* 手动改过的映射优先于自动识别：saved 是 {列名: 角色}，只认合法角色值 */
+function resolveRole(header, samples, saved){
+  const h = String(header == null ? "" : header).trim();
+  if(saved && Object.prototype.hasOwnProperty.call(saved, h)){
+    const r = saved[h];
+    if(Object.prototype.hasOwnProperty.call(ROLE_LABEL, r)) return r;
+  }
+  return guessRole(header, samples);
 }
 
 /* ---------- 逐人验算 ---------- */
@@ -360,7 +370,7 @@ function checkCSV(persons){
 }
 
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
-  guessRole:guessRole, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
+  guessRole:guessRole, resolveRole:resolveRole, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
   checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
 /* ---------- 界面 ---------- */
 const DEMO_TSV = [
@@ -391,7 +401,7 @@ function run(){
   const dataRows = hasHeader ? allRows.slice(1) : allRows;
   const columns = headers.map(function(h, j){
     const samples = dataRows.slice(0, 5).map(function(r){ return r[j] == null ? "" : r[j]; });
-    return {header:h, role:guessRole(h, samples)};
+    return {header:h, role:resolveRole(h, samples, loadSavedRoles())};
   });
   state.columns = columns; state.dataRows = dataRows;
   renderMap();
@@ -414,7 +424,7 @@ function renderMap(){
       if(r === col.role) o.selected = true;
       sel.appendChild(o);
     });
-    sel.addEventListener("change", function(){ col.role = sel.value; verifyAndRender(); });
+    sel.addEventListener("change", function(){ col.role = sel.value; saveRole(col.header, sel.value); verifyAndRender(); });
     tr.children[2].appendChild(sel);
     tb.appendChild(tr);
   });
@@ -461,6 +471,25 @@ function verifyAndRender(){
 }
 function meta(){
   return {company:$("company").value.trim() || "公司", month:$("month").value || ""};
+}
+/* ---------- 记住列映射（只存列名→角色，不存工资数据） ---------- */
+const MAP_KEY = "payslip-role-map-v1";
+function loadSavedRoles(){
+  try{
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(MAP_KEY) : null;
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === "object" ? obj : {};
+  }catch(e){ return {}; }
+}
+function saveRole(header, role){
+  try{
+    const map = loadSavedRoles();
+    map[String(header).trim()] = role;
+    localStorage.setItem(MAP_KEY, JSON.stringify(map));
+  }catch(e){ /* 隐私模式等存不了就跳过，不影响使用 */ }
+}
+function clearSavedRoles(){
+  try{ localStorage.removeItem(MAP_KEY); }catch(e){ /* 忽略 */ }
 }
 function renderSlips(){
   const box = $("slips");
@@ -526,6 +555,10 @@ function init(){
     $("paste").value = "";
     ["step-map","step-verify","step-slips","export"].forEach(hide);
     state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
+  });
+  $("btn-clear-map").addEventListener("click", function(){
+    clearSavedRoles();
+    if($("paste").value.trim()) run();
   });
   $("btn-print").addEventListener("click", function(){ window.print(); });
   $("btn-zip").addEventListener("click", function(){

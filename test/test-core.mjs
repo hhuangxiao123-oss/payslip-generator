@@ -56,6 +56,12 @@ t("12 列角色全认对", eq(gotRoles, expectedRoles), JSON.stringify(gotRoles)
 t("未知数字列默认忽略不瞎猜", P.guessRole("备注1", ["123"]) === "ignore");
 t("未知文本列默认忽略", P.guessRole("部门", ["销售部"]) === "ignore");
 
+// --- 4b. 记住的映射优先于自动识别 ---
+t("记住的映射优先于自动猜测", P.resolveRole("绩效奖金", [], {"绩效奖金":"deduct"}) === "deduct");
+t("没有记住的映射时走自动识别", P.resolveRole("绩效奖金", [], {}) === "income");
+t("记住的非法角色值被忽略", P.resolveRole("绩效奖金", [], {"绩效奖金":"bogus"}) === "income");
+t("记住的映射不影响别的列", P.resolveRole("基本工资", [], {"绩效奖金":"deduct"}) === "income");
+
 // --- 5. 逐人验算：5 人 CSV，4 通过 1 报错（陈静） ---
 const columns = headers.map((h, j) => ({
   header: h, role: P.guessRole(h, csvRows.slice(1, 4).map((r) => r[j])),
