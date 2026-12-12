@@ -108,7 +108,7 @@ footer p{margin:6px 0}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表末的“合计/总计”等汇总行会自动跳过，不生成工资条。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -217,9 +217,16 @@ function resolveRole(header, samples, saved){
   return guessRole(header, samples);
 }
 
+/* 汇总行（合计/总计等）不是人：HR 总表末尾常带一行，绝不能给“合计”生成工资条 */
+function isSummaryName(name){
+  const s = String(name == null ? "" : name).replace(/[\s：:]/g, "");
+  return /^(本月|部门|全公司|公司)?(合计|总计|小计|汇总|平均数|平均|总和)$/.test(s);
+}
+
 /* ---------- 逐人验算 ---------- */
 function verifyRows(columns, dataRows){
   const persons = [];
+  const skipped = [];
   const seen = {}; /* 姓名|工号 -> 行号 */
   dataRows.forEach(function(row, idx){
     const rowNo = idx + 1;
@@ -245,6 +252,7 @@ function verifyRows(columns, dataRows){
         }
       }
     });
+    if(isSummaryName(p.name)){ skipped.push({rowNo:rowNo, name:p.name}); return; }
     if(!p.name) p.errors.push("姓名为空，无法生成");
     const incomeSum = p.incomeItems.reduce(function(a, it){ return a + it.cents; }, 0);
     const deductSum = p.deductItems.reduce(function(a, it){ return a + it.cents; }, 0);
@@ -270,7 +278,7 @@ function verifyRows(columns, dataRows){
     p.ok = p.errors.length === 0;
     persons.push(p);
   });
-  return {persons:persons,
+  return {persons:persons, skipped:skipped,
           okCount:persons.filter(function(p){ return p.ok; }).length,
           errCount:persons.filter(function(p){ return !p.ok; }).length};
 }
@@ -370,7 +378,7 @@ function checkCSV(persons){
 }
 
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
-  guessRole:guessRole, resolveRole:resolveRole, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
+  guessRole:guessRole, resolveRole:resolveRole, isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
   checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
 /* ---------- 界面 ---------- */
 const DEMO_TSV = [
@@ -433,16 +441,18 @@ function verifyAndRender(){
   const res = verifyRows(state.columns, state.dataRows);
   state.persons = res.persons; state.okCount = res.okCount; state.errCount = res.errCount;
   const sum = $("verify-summary");
+  const skipNote = res.skipped && res.skipped.length
+    ? " 已自动跳过 " + res.skipped.length + " 行汇总行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "";
   if(res.persons.length === 0){
     sum.className = "summary bad"; sum.textContent = "没有读到有效数据行，请检查粘贴内容。";
     $("verify-errors").innerHTML = "";
   } else if(res.errCount === 0){
     sum.className = "summary ok";
-    sum.textContent = "共 " + res.persons.length + " 人，全部校验通过，可以打印或打包。";
+    sum.textContent = "共 " + res.persons.length + " 人，全部校验通过，可以打印或打包。" + skipNote;
     $("verify-errors").innerHTML = "";
   } else {
     sum.className = "summary bad";
-    sum.textContent = "共 " + res.persons.length + " 人，其中 " + res.okCount + " 人通过，" + res.errCount + " 人有误（已标红，不进入打印与打包）。";
+    sum.textContent = "共 " + res.persons.length + " 人，其中 " + res.okCount + " 人通过，" + res.errCount + " 人有误（已标红，不进入打印与打包）。" + skipNote;
     const ul = $("verify-errors");
     ul.innerHTML = "";
     res.persons.filter(function(p){ return !p.ok; }).forEach(function(p){

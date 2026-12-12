@@ -121,5 +121,15 @@ t("核对表 6 行（表头+5人）", csv.split("\n").length === 6);
 t("核对表陈静行标不通过", csv.split("\n").some((l) => l.includes("陈静") && l.includes("不通过")));
 t("核对表含 BOM", csv.charCodeAt(0) === 0xfeff);
 
+// --- 10. 表末汇总行自动跳过，不给“合计”生成工资条 ---
+const rows4 = csvRows.slice(1).map((r) => r.slice());
+rows4.push(["合计", "", "27900", "8200", "6100", "2000", "3550", "2600", "1100", "44200", "7250", "36900"]);
+const res4 = P.verifyRows(columns, rows4);
+t("汇总行不算人（仍 5 人）", res4.persons.length === 5, String(res4.persons.length));
+t("汇总行记入 skipped", res4.skipped.length === 1 && res4.skipped[0].name === "合计", JSON.stringify(res4.skipped));
+t("汇总行不影响通过/有误数", res4.okCount === 4 && res4.errCount === 1);
+t("“本月合计：”也认作汇总行", P.isSummaryName("本月合计：") === true);
+t("普通姓名不误判为汇总行", P.isSummaryName("何小计") === false && P.isSummaryName("张伟") === false);
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
