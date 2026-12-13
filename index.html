@@ -108,7 +108,7 @@ footer p{margin:6px 0}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表末的“合计/总计”等汇总行会自动跳过，不生成工资条。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）和表末的“合计/总计”等汇总行都会自动跳过，不用先删。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -215,6 +215,28 @@ function resolveRole(header, samples, saved){
     if(Object.prototype.hasOwnProperty.call(ROLE_LABEL, r)) return r;
   }
   return guessRole(header, samples);
+}
+
+/* 标题行不是表头：HR 总表常在表头上面带一行“XX公司 2026年11月工资表”，
+ * 甚至双层表头（上层分组、下层明细）。在前 5 行里找真正的表头行：
+ * 含姓名列、且至少 3 列能认出角色的那一行；它上面的行全部跳过。
+ * 找不到就退回第一行当表头（老行为）。 */
+function findHeaderRow(rows){
+  const limit = Math.min(5, rows.length);
+  for(let i = 0; i < limit; i++){
+    const roles = rows[i].map(function(c){ return guessRole(c, []); });
+    const known = roles.filter(function(r){ return r !== "ignore"; }).length;
+    if(roles.indexOf("name") >= 0 && known >= 3) return i;
+  }
+  return 0;
+}
+function splitTable(rows, hasHeader){
+  if(!rows.length) return {headers:[], dataRows:[], titleRows:0};
+  if(!hasHeader)
+    return {headers:rows[0].map(function(_, i){ return "第" + (i + 1) + "列"; }),
+            dataRows:rows, titleRows:0};
+  const hi = findHeaderRow(rows);
+  return {headers:rows[hi], dataRows:rows.slice(hi + 1), titleRows:hi};
 }
 
 /* 汇总行（合计/总计等）不是人：HR 总表末尾常带一行，绝不能给“合计”生成工资条 */
@@ -378,7 +400,8 @@ function checkCSV(persons){
 }
 
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
-  guessRole:guessRole, resolveRole:resolveRole, isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
+  guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
+  isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
   checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
 /* ---------- 界面 ---------- */
 const DEMO_TSV = [
@@ -405,8 +428,10 @@ function run(){
     return;
   }
   const hasHeader = $("has-header").checked;
-  const headers = hasHeader ? allRows[0] : allRows[0].map(function(_, i){ return "第" + (i + 1) + "列"; });
-  const dataRows = hasHeader ? allRows.slice(1) : allRows;
+  const split = splitTable(allRows, hasHeader);
+  const headers = split.headers;
+  const dataRows = split.dataRows;
+  state.titleRows = split.titleRows;
   const columns = headers.map(function(h, j){
     const samples = dataRows.slice(0, 5).map(function(r){ return r[j] == null ? "" : r[j]; });
     return {header:h, role:resolveRole(h, samples, loadSavedRoles())};
@@ -441,8 +466,10 @@ function verifyAndRender(){
   const res = verifyRows(state.columns, state.dataRows);
   state.persons = res.persons; state.okCount = res.okCount; state.errCount = res.errCount;
   const sum = $("verify-summary");
-  const skipNote = res.skipped && res.skipped.length
-    ? " 已自动跳过 " + res.skipped.length + " 行汇总行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "";
+  const skipNote = (state.titleRows
+      ? " 已自动跳过表头上方的 " + state.titleRows + " 行标题行。" : "")
+    + (res.skipped && res.skipped.length
+      ? " 已自动跳过 " + res.skipped.length + " 行汇总行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "");
   if(res.persons.length === 0){
     sum.className = "summary bad"; sum.textContent = "没有读到有效数据行，请检查粘贴内容。";
     $("verify-errors").innerHTML = "";

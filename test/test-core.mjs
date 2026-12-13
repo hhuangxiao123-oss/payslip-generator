@@ -131,5 +131,20 @@ t("汇总行不影响通过/有误数", res4.okCount === 4 && res4.errCount === 
 t("“本月合计：”也认作汇总行", P.isSummaryName("本月合计：") === true);
 t("普通姓名不误判为汇总行", P.isSummaryName("何小计") === false && P.isSummaryName("张伟") === false);
 
+// --- 11. 表头上方标题行自动跳过（公司名+月份一行 / 双层表头） ---
+const titled = [["示例科技有限公司 2026年11月工资表"], ...csvRows];
+const split1 = P.splitTable(titled, true);
+t("标题行被跳过、真表头被找到", split1.titleRows === 1 && split1.headers[0] === "姓名", JSON.stringify(split1.titleRows));
+t("带标题行验算仍 5 人 4 通过 1 有误", (() => {
+  const cols = split1.headers.map((h) => ({ header: h, role: P.guessRole(h, []) }));
+  const r = P.verifyRows(cols, split1.dataRows);
+  return r.persons.length === 5 && r.okCount === 4 && r.errCount === 1;
+})());
+const twoLayer = [["", "", "应发项目", "", "", "", "扣款项目", "", "", "", "", ""], ...csvRows];
+t("双层表头的分组行被跳过", P.splitTable(twoLayer, true).titleRows === 1);
+t("无标题行时表头就是第一行", P.splitTable(csvRows, true).titleRows === 0);
+t("认不出表头时退回第一行（不乱跳）", P.findHeaderRow([["甲", "乙"], ["1", "2"]]) === 0);
+t("无表头模式不跳行", P.splitTable(csvRows.slice(1), false).dataRows.length === 5);
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
