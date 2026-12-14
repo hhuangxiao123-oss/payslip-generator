@@ -146,5 +146,23 @@ t("无标题行时表头就是第一行", P.splitTable(csvRows, true).titleRows 
 t("认不出表头时退回第一行（不乱跳）", P.findHeaderRow([["甲", "乙"], ["1", "2"]]) === 0);
 t("无表头模式不跳行", P.splitTable(csvRows.slice(1), false).dataRows.length === 5);
 
+// --- 12. 真实工资表金额写法：占位符、全角、负数扣款、常见列名 ---
+t("parseMoney “-”占位算 0 不报错", P.parseMoney("-").valid && P.parseMoney("-").empty);
+t("parseMoney “—”占位算 0 不报错", P.parseMoney("—").valid && P.parseMoney("—").empty);
+t("parseMoney 全角数字 ６０００ = 600000 分", P.parseMoney("６０００").cents === 600000);
+t("parseMoney 6000元 = 600000 分", P.parseMoney("6000元").cents === 600000);
+t("parseMoney -800 仍是负数（不是占位）", P.parseMoney("-800").cents === -80000);
+t("养老保险/医疗保险认作扣款", P.guessRole("养老保险", []) === "deduct" && P.guessRole("医疗保险", []) === "deduct");
+t("应扣合计认作扣款合计", P.guessRole("应扣合计", []) === "deductTotal");
+t("实领工资认作实发", P.guessRole("实领工资", []) === "net");
+const negCols = ["姓名", "基本工资", "养老保险", "应发合计", "应扣合计", "实发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const negRes = P.verifyRows(negCols, [["赵六", "6000", "-800", "6000", "-800", "5200"],
+                                     ["钱七", "6000", "—", "6000", "-", "6000"]]);
+t("扣款写负数、占位符 0 的两行都验算通过", negRes.okCount === 2 && negRes.errCount === 0,
+  JSON.stringify(negRes.persons.map((p) => p.errors)));
+t("负数扣款在工资条上只显示一个负号", P.slipHTML(negRes.persons[0], meta).includes("-800.00")
+  && !P.slipHTML(negRes.persons[0], meta).includes("--800"));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

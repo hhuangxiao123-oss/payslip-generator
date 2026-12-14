@@ -108,7 +108,7 @@ footer p{margin:6px 0}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）和表末的“合计/总计”等汇总行都会自动跳过，不用先删。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）和表末的“合计/总计”等汇总行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -177,7 +177,12 @@ function parseMoney(raw){
   if(raw == null) return {valid:true, cents:0, empty:true};
   let s = String(raw).trim();
   if(s === "") return {valid:true, cents:0, empty:true};
-  s = s.replace(/[¥￥,\s ]/g, "").replace(/^（(.*)）$/, "-$1").replace(/^\((.*)\)$/, "-$1");
+  /* 真实工资表常见写法：全角数字/标点、“- / — / /”占位表示 0、金额带“元” */
+  s = s.replace(/[０-９]/g, function(c){ return String(c.charCodeAt(0) - 0xFF10); })
+       .replace(/．/g, ".").replace(/，/g, ",").replace(/－/g, "-");
+  if(/^[-—–\/\\无]$/.test(s) || s === "暂无") return {valid:true, cents:0, empty:true};
+  s = s.replace(/[¥￥,\s ]/g, "").replace(/元$/, "")
+       .replace(/^（(.*)）$/, "-$1").replace(/^\((.*)\)$/, "-$1");
   if(s === "") return {valid:true, cents:0, empty:true};
   const n = Number(s);
   if(!isFinite(n)) return {valid:false, cents:0, empty:false};
@@ -200,11 +205,11 @@ function guessRole(header, samples){
   const h = String(header == null ? "" : header).trim();
   if(/姓名|name/i.test(h)) return "name";
   if(/工号|员工号|员工编号|编号|工牌/i.test(h)) return "code";
-  if(/应发合计|应发总额|应发总计|应发工资/.test(h)) return "incomeTotal";
-  if(/扣款合计|扣除合计|扣款总额|代扣合计|扣除总额/.test(h)) return "deductTotal";
-  if(/实发|到手/.test(h)) return "net";
-  if(/社保|公积金|个税|所得税|扣款|扣除|迟到|缺勤|请假|代扣|水电|住宿|罚款|旷工/.test(h)) return "deduct";
-  if(/工资|奖金|补贴|绩效|加班|全勤|津贴|提成|工龄|岗位|基本|底薪|补助|餐补|交通|话补|夜班|高温|职务/.test(h)) return "income";
+  if(/应发合计|应发总额|应发总计|应发工资|应付合计/.test(h)) return "incomeTotal";
+  if(/扣款合计|扣除合计|扣款总额|代扣合计|扣除总额|扣款总计|扣除总计|应扣合计|应扣总计|代扣总计/.test(h)) return "deductTotal";
+  if(/实发|到手|实领|净发/.test(h)) return "net";
+  if(/社保|公积金|个税|所得税|扣款|扣除|迟到|缺勤|请假|代扣|水电|住宿|罚款|旷工|养老|医疗|失业|工伤|生育|保险|年金/.test(h)) return "deduct";
+  if(/工资|奖金|补贴|绩效|加班|全勤|津贴|提成|工龄|岗位|基本|底薪|补助|餐补|交通|话补|夜班|高温|职务|劳务|课时|稿费|分红|年终/.test(h)) return "income";
   return "ignore"; /* 认不出的列默认忽略，不瞎猜进金额，宁可让用户手动改 */
 }
 /* 手动改过的映射优先于自动识别：saved 是 {列名: 角色}，只认合法角色值 */
@@ -262,14 +267,16 @@ function verifyRows(columns, dataRows){
       else if(role === "income" || role === "deduct"){
         const m = parseMoney(raw);
         if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
-        else if(!m.empty){ (role === "income" ? p.incomeItems : p.deductItems).push({label:col.header, cents:m.cents}); }
+        /* 有些总表把扣款写成负数（社保 -800），统一按正数记，工资条上再显示为 -800 */
+        else if(!m.empty){ (role === "income" ? p.incomeItems : p.deductItems)
+          .push({label:col.header, cents: role === "deduct" ? Math.abs(m.cents) : m.cents}); }
       }
       else if(role === "incomeTotal" || role === "deductTotal" || role === "net"){
         const m = parseMoney(raw);
         if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
         else if(!m.empty){
           if(role === "incomeTotal") p.incomeTotal = m.cents;
-          else if(role === "deductTotal") p.deductTotal = m.cents;
+          else if(role === "deductTotal") p.deductTotal = Math.abs(m.cents);
           else p.net = m.cents;
         }
       }
