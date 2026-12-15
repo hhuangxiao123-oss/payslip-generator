@@ -136,6 +136,14 @@ footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);paddin
 footer p{margin:6px 0}
 footer b{color:var(--ink)}
 .hidden{display:none!important}
+/* ---------- 打印密度（展开式选项，不用下拉） ---------- */
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.seg button{border:none;background:#fff;color:var(--muted);padding:9px 18px;font-size:14px;font-family:var(--sans);cursor:pointer}
+.seg button + button{border-left:1px solid var(--line-soft)}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600}
+.seg button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--gold)}
+.export-opt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 4px}
+.export-opt .lbl{font-size:13px;color:var(--muted);letter-spacing:.04em}
 
 @media (max-width:640px){
   h1{font-size:29px}.topband-in{padding:34px 20px 30px}.seal{display:none}
@@ -148,10 +156,25 @@ footer b{color:var(--ink)}
   .wrap{max-width:none;padding:0}
   .card{border:none;box-shadow:none;padding:0;margin:0}
   .card h2{display:none}
-  .slip{border:1px solid #999;border-radius:0;box-shadow:none;max-width:none;margin:0;page-break-after:always;
-    -webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .slip:last-child{page-break-after:auto}
+  .slip{border:1px solid #999;border-radius:0;box-shadow:none;max-width:none;margin:0;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-inside:avoid}
+  .slip.pb{page-break-after:always}
   .slip.error{display:none!important}
+  /* 每页 2/3 张：紧凑版式 + 虚线裁切边，省纸、裁开分发 */
+  body.per2 .slip,body.per3 .slip{border:none;border-bottom:1.5px dashed #999;padding:18px 10px 14px}
+  body.per2 .slip-head,body.per3 .slip-head{margin-bottom:10px}
+  body.per2 .slip-head h3,body.per3 .slip-head h3{font-size:18px}
+  body.per2 .slip-rule,body.per3 .slip-rule{margin-top:8px}
+  body.per2 .slip-meta,body.per3 .slip-meta{padding:8px 2px;margin-bottom:8px}
+  body.per2 .slip td,body.per3 .slip td{padding:4.5px 2px}
+  body.per2 .slip .oktag,body.per3 .slip .oktag{display:none}
+  body.per2 .slip tr.net td,body.per3 .slip tr.net td{padding-top:9px}
+  body.per2 .slip tr.net .amt,body.per3 .slip tr.net .amt{font-size:22px}
+  body.per2 .slip .foot,body.per3 .slip .foot{margin-top:10px}
+  body.per3 .slip{padding:12px 10px 10px;font-size:13.5px}
+  body.per3 .slip table{font-size:13.5px}
+  body.per3 .slip td{padding:3px 2px}
+  body.per3 .slip-head h3{font-size:16px}
 }
 </style>
 </head>
@@ -180,7 +203,7 @@ footer b{color:var(--ink)}
 <h2><span class="step">2</span>公司与发薪月份</h2>
 <div class="row">
 <label>公司名称<input type="text" id="company" value="示例科技有限公司" style="width:220px"></label>
-<label>发薪月份<input type="month" id="month" value="2026-11"></label>
+<label>发薪月份<input type="month" id="month"></label>
 <label class="check"><input type="checkbox" id="has-header" checked> 第一行是表头</label>
 </div>
 </section>
@@ -207,6 +230,10 @@ footer b{color:var(--ink)}
 <section class="card hidden" id="export">
 <h2>导出</h2>
 <p class="hint" id="export-hint"></p>
+<div class="export-opt"><span class="lbl">打印排版</span>
+<span class="seg" id="seg-per" role="group" aria-label="每页打印几张">
+<button type="button" data-per="1">每页 1 张</button><button type="button" data-per="2">每页 2 张</button><button type="button" data-per="3">每页 3 张</button>
+</span><span class="lbl">2/3 张为紧凑版式，带虚线裁切边，裁开分发更省纸</span></div>
 <div class="btnrow">
 <button class="btn primary" id="btn-print" type="button">打印全部（仅校验通过）</button>
 <button class="btn primary" id="btn-zip" type="button">下载 ZIP 打包（每人一个文件，仅校验通过）</button>
@@ -220,7 +247,7 @@ footer b{color:var(--ink)}
 <li><b>粘贴总表</b><br>在 Excel 里打开工资总表，全选复制，粘贴到第一步。</li>
 <li><b>检查列映射</b><br>确认姓名、应发、扣款、实发各列认对了。</li>
 <li><b>看验算结果</b><br>标红的行先回总表改对，再重新生成。</li>
-<li><b>打印或打包</b><br>每人一页打印（可另存 PDF），或下载 ZIP 逐个发送。</li>
+<li><b>打印或打包</b><br>每页 1/2/3 张可选打印（可另存 PDF），或下载 ZIP 逐个发送。</li>
 </ol>
 </section>
 
@@ -524,7 +551,19 @@ function checkCSV(persons){
   return lines.join("\n");
 }
 
+/* 打印分页：第 okIndex 张（0 起）之后是否换页；最后一张不换，避免空白尾页 */
+function isPageBreak(okIndex, perPage, totalOk){
+  if(!(perPage >= 1)) perPage = 1;
+  return okIndex + 1 < totalOk && (okIndex + 1) % perPage === 0;
+}
+/* 发薪月份默认值：当月（YYYY-MM），不再写死 */
+function defaultMonth(d){
+  const dt = d || new Date();
+  return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
+}
+
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
+  isPageBreak:isPageBreak, defaultMonth:defaultMonth,
   guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
   isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
   checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
@@ -539,6 +578,7 @@ const DEMO_TSV = [
 ].join("\n");
 
 let state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
+let perPage = 1;
 
 function $(id){ return document.getElementById(id); }
 function show(id){ $(id).classList.remove("hidden"); }
@@ -657,9 +697,13 @@ function renderSlips(){
   const box = $("slips");
   box.innerHTML = "";
   const m = meta();
+  const totalOk = state.persons.filter(function(p){ return p.ok; }).length;
+  let okIndex = -1;
   state.persons.forEach(function(p){
+    if(p.ok) okIndex++;
     const div = document.createElement("div");
-    div.className = "slip" + (p.ok ? "" : " error");
+    div.className = "slip" + (p.ok ? "" : " error") +
+      (p.ok && isPageBreak(okIndex, perPage, totalOk) ? " pb" : "");
     const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
     const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
     const net = p.net != null ? p.net : income - deduct;
@@ -692,15 +736,49 @@ function downloadBlob(blob, filename){
   a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+/* 公司名/月份/打印排版记住在浏览器里（只是设置，不含工资数据），下个月不用重填 */
+const META_KEY = "payslip-meta-v1";
+function loadMeta(){
+  try{
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(META_KEY) : null;
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === "object" ? obj : {};
+  }catch(e){ return {}; }
+}
+function saveMeta(){
+  try{
+    localStorage.setItem(META_KEY, JSON.stringify(
+      {company:$("company").value, month:$("month").value, perPage:perPage}));
+  }catch(e){ /* 存不了就跳过 */ }
+}
+function applyPerPage(n){
+  perPage = [1,2,3].indexOf(n) >= 0 ? n : 1;
+  document.body.classList.toggle("per2", perPage === 2);
+  document.body.classList.toggle("per3", perPage === 3);
+  Array.prototype.forEach.call($("seg-per").children, function(b){
+    b.classList.toggle("on", Number(b.getAttribute("data-per")) === perPage);
+  });
+}
 function init(){
+  const saved = loadMeta();
+  if(saved.company) $("company").value = saved.company;
+  $("month").value = saved.month || defaultMonth();
+  applyPerPage(Number(saved.perPage) || 1);
+  Array.prototype.forEach.call($("seg-per").children, function(b){
+    b.addEventListener("click", function(){
+      applyPerPage(Number(b.getAttribute("data-per")));
+      saveMeta();
+      if(state.persons.length) renderSlips();
+    });
+  });
   let timer = null;
   $("paste").addEventListener("input", function(){
     clearTimeout(timer);
     timer = setTimeout(run, 300);
   });
   $("has-header").addEventListener("change", run);
-  $("company").addEventListener("input", function(){ if(state.persons.length) renderSlips(); });
-  $("month").addEventListener("change", function(){ if(state.persons.length) renderSlips(); });
+  $("company").addEventListener("input", function(){ saveMeta(); if(state.persons.length) renderSlips(); });
+  $("month").addEventListener("change", function(){ saveMeta(); if(state.persons.length) renderSlips(); });
   $("file").addEventListener("change", function(ev){
     const f = ev.target.files && ev.target.files[0];
     if(!f) return;

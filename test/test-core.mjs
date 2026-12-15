@@ -184,5 +184,14 @@ const deptSlip = P.slipHTML(deptRes.persons[0], meta);
 t("工资条显示部门与备注", deptSlip.includes("销售部") && deptSlip.includes("含补发上月绩效"));
 t("核对表含部门列", P.checkCSV(deptRes.persons).split("\n")[1].includes("销售部"));
 
+// --- 14. 打印分页（每页 1/2/3 张）与默认月份 ---
+t("每页1张：除最后一张外每张后换页", P.isPageBreak(0, 1, 4) && P.isPageBreak(2, 1, 4) && !P.isPageBreak(3, 1, 4));
+t("每页2张：4人只在第2张后换页、无空白尾页", !P.isPageBreak(0, 2, 4) && P.isPageBreak(1, 2, 4)
+  && !P.isPageBreak(2, 2, 4) && !P.isPageBreak(3, 2, 4));
+t("每页3张：7人在第3、6张后换页", P.isPageBreak(2, 3, 7) && P.isPageBreak(5, 3, 7) && !P.isPageBreak(6, 3, 7));
+t("只有1人时任何排版都不换页", !P.isPageBreak(0, 1, 1) && !P.isPageBreak(0, 3, 1));
+t("默认月份为当月 YYYY-MM", P.defaultMonth(new Date(2026, 11, 15)) === "2026-12"
+  && P.defaultMonth(new Date(2027, 0, 3)) === "2027-01");
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
