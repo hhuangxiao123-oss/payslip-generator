@@ -6,76 +6,164 @@
 <title>工资条批量生成器 · 免费本地版</title>
 <meta name="description" content="HR 每月发工资条：粘贴工资总表，自动认列、逐人验算，一人一张工资条，可打印、可打包下载。纯前端、数据不出浏览器、完全免费。">
 <style>
-:root{--accent:#0f766e;--accent-soft:#e6f4f2;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--red:#b91c1c;--red-soft:#fef2f2;--green:#15803d;--green-soft:#f0fdf4;--amber:#92400e;--amber-soft:#fffbeb}
+:root{
+  --bg:#f5f2ec; --surface:#ffffff; --ink:#1d2621; --muted:#6e7a71; --faint:#98a29a;
+  --line:#e4dfd2; --line-soft:#eee9db;
+  --accent:#0e5a44; --accent-deep:#093e2f; --accent-soft:#e8f1ec;
+  --gold:#b08a3c;
+  --red:#b3261e; --red-soft:#fdf1ef; --red-line:#f0c4bf;
+  --green:#14713f; --green-soft:#eaf4ec; --green-line:#bcdcc4;
+  --amber:#8a5a10; --amber-soft:#fdf6e3;
+  --serif:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+  --shadow:0 1px 2px rgba(29,38,33,.05),0 16px 40px -24px rgba(29,38,33,.25);
+}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--ink);background:#f8fafc;line-height:1.6}
-.wrap{max-width:960px;margin:0 auto;padding:20px 16px 60px}
-header{padding:8px 0 4px}
-h1{font-size:26px;margin:0 0 4px}
-.sub{color:var(--muted);margin:0 0 16px;font-size:14px}
-.badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}
-.badge{background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 12px;font-size:13px}
-.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 16px}
-.card h2{font-size:17px;margin:0 0 10px}
-.card h2 .step{display:inline-block;background:var(--accent);color:#fff;border-radius:999px;font-size:12px;padding:1px 9px;margin-right:6px;vertical-align:2px}
-.hint{color:var(--muted);font-size:13px;margin:0 0 10px}
-textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
-input[type=text],input[type=month],select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;background:#fff;color:var(--ink)}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.row label{font-size:14px}
-.btn{display:inline-block;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 16px;font-size:14px;cursor:pointer}
-.btn:hover{border-color:#9ca3af}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.primary:hover{background:#0d5c56}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btnrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--bg);line-height:1.65;font-size:15px;-webkit-font-smoothing:antialiased}
+
+/* ---------- 顶部品牌带 ---------- */
+.topband{background:linear-gradient(135deg,#08392b 0%,#0e5a44 62%,#12684e 100%);color:#f2eee1;position:relative;overflow:hidden}
+.topband::after{content:"¥";position:absolute;right:1.5%;top:50%;transform:translateY(-54%);font-family:var(--serif);font-size:230px;line-height:1;color:rgba(242,238,225,.07);pointer-events:none}
+.topband-in{max-width:920px;margin:0 auto;padding:44px 24px 38px;position:relative}
+.eyebrow{font-size:12px;letter-spacing:.34em;color:#cdb87e;margin:0 0 10px;font-weight:600}
+h1{font-family:var(--serif);font-size:38px;font-weight:700;letter-spacing:.06em;margin:0 0 8px;line-height:1.25}
+.sub{color:rgba(242,238,225,.82);margin:0 0 20px;font-size:15px;max-width:560px}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badge{border:1px solid rgba(242,238,225,.38);color:#f2eee1;border-radius:999px;padding:3px 14px;font-size:13px;letter-spacing:.04em;background:rgba(255,255,255,.05)}
+.seal{position:absolute;right:24px;top:44px;width:58px;height:58px;background:#b3261e;border-radius:9px;transform:rotate(4deg);
+  display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px -6px rgba(0,0,0,.45)}
+.seal span{font-family:var(--serif);color:#fdf6ec;font-size:19px;font-weight:700;line-height:1.15;letter-spacing:.18em;text-align:center;
+  border:1.5px solid rgba(253,246,236,.75);border-radius:6px;width:48px;height:48px;display:flex;align-items:center;justify-content:center}
+
+.wrap{max-width:920px;margin:0 auto;padding:30px 24px 56px}
+
+/* ---------- 卡片与步骤 ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:26px 28px;margin:0 0 18px;box-shadow:var(--shadow)}
+.card h2{font-size:17px;font-weight:650;margin:0 0 8px;display:flex;align-items:center;gap:11px;letter-spacing:.02em}
+.card h2 .step{flex:none;width:27px;height:27px;border:1.5px solid var(--accent);color:var(--accent);border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:14px;font-weight:700;background:var(--accent-soft)}
+.card h2 .h2note{color:var(--faint);font-size:13px;font-weight:400}
+.hint{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+.hint b{color:var(--ink)}
+
+/* ---------- 表单 ---------- */
+textarea{width:100%;min-height:158px;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;
+  font-family:var(--mono);line-height:1.7;resize:vertical;white-space:pre;overflow:auto;background:#fcfaf4;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+textarea::placeholder{color:var(--faint)}
+textarea:focus,input[type=text]:focus,input[type=month]:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input[type=text],input[type=month],select{border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:14px;
+  background:#fff;color:var(--ink);font-family:var(--sans);transition:border-color .15s,box-shadow .15s}
+select{cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end}
+.row label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);letter-spacing:.04em}
+.row label.check{flex-direction:row;align-items:center;gap:7px;font-size:14px;color:var(--ink);padding-bottom:10px;cursor:pointer}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+
+/* ---------- 按钮 ---------- */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:10px;padding:9px 18px;font-size:14px;font-family:var(--sans);cursor:pointer;
+  transition:transform .12s,box-shadow .12s,border-color .12s,background .12s}
+.btn:hover{border-color:#c9c2ab;transform:translateY(-1px);box-shadow:0 6px 16px -10px rgba(29,38,33,.4)}
+.btn:active{transform:translateY(0)}
+.btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft);border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:11px 22px}
+.btn.primary:hover{background:var(--accent-deep);border-color:var(--accent-deep)}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none;box-shadow:none}
+.btnrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+
+/* ---------- 列映射表 ---------- */
+.mapwrap{overflow-x:auto;margin:0 -6px;padding:0 6px}
 table.map{width:100%;border-collapse:collapse;font-size:14px}
-table.map th,table.map td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
-table.map th{color:var(--muted);font-weight:600;font-size:13px}
-table.map td code{background:#f3f4f6;border-radius:4px;padding:1px 6px;font-size:13px}
-.mapwrap{overflow-x:auto}
-.summary{border-radius:8px;padding:12px 14px;font-size:15px;margin:0 0 10px}
-.summary.ok{background:var(--green-soft);color:var(--green)}
-.summary.bad{background:var(--red-soft);color:var(--red)}
-.errlist{margin:0;padding-left:20px;font-size:14px}
-.errlist li{margin:3px 0}
+table.map th{color:var(--faint);font-weight:600;font-size:12px;letter-spacing:.14em;text-align:left;padding:6px 8px;border-bottom:1.5px solid var(--line)}
+table.map td{border-bottom:1px solid var(--line-soft);padding:9px 8px;text-align:left;vertical-align:middle}
+table.map tbody tr{transition:background .12s}
+table.map tbody tr:hover{background:#faf7ef}
+table.map td code{background:var(--accent-soft);color:var(--accent-deep);border-radius:6px;padding:2px 9px;font-size:13.5px;font-family:var(--sans);font-weight:600}
+table.map td.sample{color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* ---------- 验算汇总 ---------- */
+.summary{display:flex;align-items:flex-start;gap:11px;border-radius:12px;padding:14px 16px;font-size:15px;margin:0 0 12px;border:1px solid}
+.summary::before{flex:none;width:23px;height:23px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:700;margin-top:1px;color:#fff}
+.summary.ok{background:var(--green-soft);border-color:var(--green-line);color:#0f5c33}
+.summary.ok::before{content:"✓";background:var(--green)}
+.summary.bad{background:var(--red-soft);border-color:var(--red-line);color:#8f1d17}
+.summary.bad::before{content:"!";background:var(--red)}
+.errlist{margin:0 0 12px;padding:0;list-style:none;font-size:14px}
+.errlist li{background:var(--red-soft);border:1px solid var(--red-line);border-radius:10px;padding:9px 14px;margin:0 0 8px;color:#8f1d17}
+.errlist li.warn{background:var(--amber-soft);border-color:#ecd9a8;color:var(--amber)}
 .errlist .who{font-weight:700}
-.warn{color:var(--amber)}
-.slip{border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 16px;background:#fff}
-.slip.error{border-color:#fca5a5;background:var(--red-soft)}
-.slip h3{margin:0 0 2px;font-size:18px}
-.slip .meta{color:var(--muted);font-size:13px;margin:0 0 12px}
-.slip table{width:100%;border-collapse:collapse;font-size:14px}
-.slip td,.slip th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:right}
-.slip td:first-child,.slip th:first-child{text-align:left}
-.slip tr.total td{font-weight:700;border-top:2px solid var(--ink)}
-.slip .net{font-size:18px}
-.slip .errbox{color:var(--red);font-size:14px;margin:0 0 10px}
-.slip .oktag{color:var(--green);font-size:13px}
-.slip .excluded{color:var(--red);font-size:13px;font-weight:700}
-.slip .note{color:var(--muted);font-size:12px;margin:12px 0 0}
-footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px;margin-top:8px}
+
+/* ---------- 工资条（正式单据版式） ---------- */
+.slip{max-width:640px;margin:0 auto 22px;background:#fff;border:1px solid var(--line);border-radius:8px;
+  padding:32px 38px 26px;box-shadow:0 2px 4px rgba(29,38,33,.05),0 24px 48px -28px rgba(29,38,33,.35);position:relative}
+.slip.error{border-color:var(--red-line);background:#fffafa}
+.slip-head{text-align:center;margin-bottom:18px}
+.slip-head h3{font-family:var(--serif);font-size:22px;font-weight:700;letter-spacing:.14em;margin:0;color:var(--ink)}
+.slip-rule{width:56px;height:2px;background:var(--gold);margin:12px auto 0;border-radius:2px}
+.slip-meta{display:flex;flex-wrap:wrap;gap:8px 34px;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);padding:12px 2px;margin-bottom:14px}
+.slip-meta .mi{display:flex;gap:9px;align-items:baseline}
+.slip-meta .k{color:var(--faint);font-size:12.5px;letter-spacing:.1em}
+.slip-meta .v{font-weight:600;font-size:14.5px}
+.slip .oktag{display:inline-flex;align-items:center;gap:5px;background:var(--green-soft);color:var(--green);
+  border:1px solid var(--green-line);border-radius:999px;padding:2px 12px;font-size:12.5px;font-weight:600;margin:0 0 12px}
+.slip .errbox{background:var(--red-soft);border:1px solid var(--red-line);color:#8f1d17;border-radius:10px;
+  padding:10px 14px;font-size:13.5px;margin:0 0 14px;line-height:1.6}
+.slip table{width:100%;border-collapse:collapse;font-size:14.5px}
+.slip th{color:var(--faint);font-size:12px;font-weight:600;letter-spacing:.16em;text-align:left;padding:4px 2px 8px;border-bottom:1.5px solid var(--line)}
+.slip td{border-bottom:1px dotted #ddd6c2;padding:8px 2px}
+.slip .amt{text-align:right;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.slip tr.ded td{color:#8a5a4d}
+.slip tr.subtotal td{font-weight:650;border-bottom:1px solid var(--line-soft);padding-top:10px}
+.slip tr.net td{border-bottom:none;border-top:2px solid var(--ink);padding-top:14px;vertical-align:baseline}
+.slip tr.net td:first-child{font-family:var(--serif);font-size:16px;font-weight:700;letter-spacing:.2em}
+.slip tr.net .amt{font-family:var(--serif);font-size:27px;font-weight:700;color:var(--accent-deep)}
+.slip tr.net .cur{font-size:16px;color:var(--gold);margin-right:3px}
+.slip .excluded{display:inline-block;color:var(--red);border:1.5px solid var(--red);border-radius:6px;
+  padding:2px 12px;font-size:13px;font-weight:700;letter-spacing:.14em;transform:rotate(-2deg);margin:14px 0 0}
+.slip .note{color:var(--muted);font-size:13px;margin:14px 0 0}
+.slip .foot{color:var(--faint);font-size:12px;letter-spacing:.12em;text-align:center;margin:20px 0 0}
+
+/* ---------- 怎么用 / 页脚 ---------- */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:4px 0 2px;padding:0;list-style:none;counter-reset:st}
+.steps li{counter-increment:st;font-size:13.5px;color:var(--muted);line-height:1.65}
+.steps li::before{content:counter(st);display:flex;align-items:center;justify-content:center;width:25px;height:25px;
+  border-radius:50%;background:var(--accent-soft);color:var(--accent);font-family:var(--serif);font-weight:700;font-size:13px;margin-bottom:8px}
+.steps b{color:var(--ink)}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:18px;margin-top:10px}
 footer p{margin:6px 0}
+footer b{color:var(--ink)}
 .hidden{display:none!important}
-@media (max-width:600px){h1{font-size:22px}.card{padding:14px}.slip{padding:14px}}
+
+@media (max-width:640px){
+  h1{font-size:29px}.topband-in{padding:34px 20px 30px}.seal{display:none}
+  .wrap{padding:22px 14px 44px}.card{padding:20px}.slip{padding:24px 20px 20px}
+  .steps{grid-template-columns:1fr 1fr}
+}
 @media print{
   body{background:#fff}
+  .topband,#step-input,#step-meta,#step-map,#step-verify,#export,#howto,footer,.btnrow{display:none!important}
   .wrap{max-width:none;padding:0}
-  header,.badges,#step-input,#step-meta,#step-map,#step-verify,#export,#howto,footer,.btnrow{display:none!important}
-  .card{border:none;padding:0;margin:0}
-  .slip{border:1px solid #999;border-radius:0;page-break-after:always;margin:0 0 0}
+  .card{border:none;box-shadow:none;padding:0;margin:0}
+  .card h2{display:none}
+  .slip{border:1px solid #999;border-radius:0;box-shadow:none;max-width:none;margin:0;page-break-after:always;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact}
   .slip:last-child{page-break-after:auto}
   .slip.error{display:none!important}
 }
 </style>
 </head>
 <body>
-<div class="wrap">
-<header>
+<div class="topband"><div class="topband-in">
+<p class="eyebrow">免费 · 本地 · 无需注册</p>
 <h1>工资条批量生成器</h1>
-<p class="sub">HR 每月发工资条：粘贴工资总表，自动认列、逐人验算，一人一张，可打印、可打包下载。</p>
-<div class="badges"><span class="badge">完全免费</span><span class="badge">纯前端 · 无后端</span><span class="badge">数据不出浏览器</span><span class="badge">无需注册</span></div>
-</header>
+<p class="sub">粘贴工资总表，自动认列、逐人验算，一人一张工资条，可打印、可打包下载。发工资条这件事，不该靠手拆。</p>
+<div class="badges"><span class="badge">完全免费</span><span class="badge">纯前端 · 无后端</span><span class="badge">数据不出浏览器</span><span class="badge">逐人验算防串人</span></div>
+<div class="seal" aria-hidden="true"><span>免费</span></div>
+</div></div>
+<div class="wrap">
 
 <section class="card" id="step-input">
 <h2><span class="step">1</span>粘贴工资总表</h2>
@@ -91,14 +179,14 @@ footer p{margin:6px 0}
 <section class="card" id="step-meta">
 <h2><span class="step">2</span>公司与发薪月份</h2>
 <div class="row">
-<label>公司名称 <input type="text" id="company" value="示例科技有限公司" style="width:220px"></label>
-<label>发薪月份 <input type="month" id="month" value="2026-11"></label>
-<label><input type="checkbox" id="has-header" checked> 第一行是表头</label>
+<label>公司名称<input type="text" id="company" value="示例科技有限公司" style="width:220px"></label>
+<label>发薪月份<input type="month" id="month" value="2026-11"></label>
+<label class="check"><input type="checkbox" id="has-header" checked> 第一行是表头</label>
 </div>
 </section>
 
 <section class="card hidden" id="step-map">
-<h2><span class="step">3</span>列映射 <span style="color:var(--muted);font-size:13px;font-weight:400">（已按列名自动识别，可手动改）</span></h2>
+<h2><span class="step">3</span>列映射 <span class="h2note">已按列名自动识别，可手动改</span></h2>
 <div class="mapwrap"><table class="map"><thead><tr><th>列名</th><th>示例值</th><th>角色</th></tr></thead><tbody id="map-body"></tbody></table></div>
 <p class="hint">角色说明：<b>应发项目</b>是工资组成部分（基本工资、绩效、奖金等），会加总核对应发合计；<b>扣款项目</b>是社保、公积金、个税等，会加总核对扣款合计；不用的列选<b>忽略</b>。手动改过的映射会记在浏览器里，下个月同一列名自动沿用；只记列名和角色，不保存任何工资数据。</p>
 <div class="btnrow"><button class="btn" id="btn-clear-map" type="button">清除已记住的列映射</button></div>
@@ -128,7 +216,12 @@ footer p{margin:6px 0}
 
 <section class="card" id="howto">
 <h2>怎么用</h2>
-<p class="hint">1）在 Excel 里打开工资总表，全选复制，粘贴到上面；2）检查列映射是否认对；3）看验算结果，标红的行先在总表里改对；4）打印或下载 ZIP 发给每个人。打印时每人一页，可在打印对话框选“另存为 PDF”。</p>
+<ol class="steps">
+<li><b>粘贴总表</b><br>在 Excel 里打开工资总表，全选复制，粘贴到第一步。</li>
+<li><b>检查列映射</b><br>确认姓名、应发、扣款、实发各列认对了。</li>
+<li><b>看验算结果</b><br>标红的行先回总表改对，再重新生成。</li>
+<li><b>打印或打包</b><br>每人一页打印（可另存 PDF），或下载 ZIP 逐个发送。</li>
+</ol>
 </section>
 
 <footer>
@@ -385,26 +478,39 @@ function buildZip(files){
 /* ---------- 单人工资条 HTML（ZIP 里每人一个文件） ---------- */
 function slipHTML(p, meta){
   const rows = [];
-  p.incomeItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td>" + fmt(it.cents) + "</td></tr>"); });
-  p.deductItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td>-" + fmt(it.cents) + "</td></tr>"); });
+  p.incomeItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td class=\"amt\">" + fmt(it.cents) + "</td></tr>"); });
+  p.deductItems.forEach(function(it){ rows.push("<tr class=\"ded\"><td>" + esc(it.label) + "</td><td class=\"amt\">-" + fmt(it.cents) + "</td></tr>"); });
   const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
   const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
   const net = p.net != null ? p.net : income - deduct;
+  const mi = function(k, v){ return "<span class=\"mi\"><span class=\"k\">" + k + "</span><span class=\"v\">" + esc(v) + "</span></span>"; };
   return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
     "<title>" + esc(p.name) + " " + esc(meta.month) + "工资条</title>" +
-    "<style>body{font-family:sans-serif;color:#1f2937;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.6}" +
-    "h1{font-size:20px}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #e5e7eb;padding:6px 4px;text-align:right}" +
-    "td:first-child{text-align:left}.total td{font-weight:700;border-top:2px solid #1f2937}.net{font-size:18px}" +
-    ".muted{color:#6b7280;font-size:13px}</style></head><body>" +
-    "<h1>" + esc(meta.company) + " 工资条</h1>" +
-    "<p class=\"muted\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") +
-    (p.dept ? " · " + esc(p.dept) : "") + " · 发薪月份 " + esc(meta.month) + "</p>" +
-    "<table>" + rows.join("") +
-    "<tr class=\"total\"><td>应发合计</td><td>" + fmt(income) + "</td></tr>" +
-    "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
-    "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
-    (p.note ? "<p class=\"muted\">备注：" + esc(p.note) + "</p>" : "") +
-    "<p class=\"muted\">本工资条仅供个人核对；如有疑问请联系财务。</p></body></html>";
+    "<style>body{font-family:-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;color:#1d2621;background:#f5f2ec;margin:0;padding:36px 16px;line-height:1.65}" +
+    ".slip{max-width:600px;margin:0 auto;background:#fff;border:1px solid #e4dfd2;border-radius:8px;padding:34px 40px 28px;box-shadow:0 24px 48px -28px rgba(29,38,33,.35)}" +
+    ".head{text-align:center;margin-bottom:18px}h1{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:22px;letter-spacing:.14em;margin:0}" +
+    ".rule{width:56px;height:2px;background:#b08a3c;margin:12px auto 0;border-radius:2px}" +
+    ".meta{display:flex;flex-wrap:wrap;gap:8px 34px;border-top:1px solid #eee9db;border-bottom:1px solid #eee9db;padding:12px 2px;margin-bottom:14px}" +
+    ".mi{display:flex;gap:9px;align-items:baseline}.k{color:#98a29a;font-size:12.5px;letter-spacing:.1em}.v{font-weight:600;font-size:14.5px}" +
+    "table{width:100%;border-collapse:collapse;font-size:14.5px}th{color:#98a29a;font-size:12px;letter-spacing:.16em;text-align:left;padding:4px 2px 8px;border-bottom:1.5px solid #e4dfd2}" +
+    "td{border-bottom:1px dotted #ddd6c2;padding:8px 2px}.amt{text-align:right;font-variant-numeric:tabular-nums}" +
+    "tr.ded td{color:#8a5a4d}tr.subtotal td{font-weight:650;border-bottom:1px solid #eee9db;padding-top:10px}" +
+    "tr.net td{border-bottom:none;border-top:2px solid #1d2621;padding-top:14px;vertical-align:baseline}" +
+    "tr.net td:first-child{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:16px;font-weight:700;letter-spacing:.2em}" +
+    "tr.net .amt{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:27px;font-weight:700;color:#093e2f}" +
+    ".cur{font-size:16px;color:#b08a3c;margin-right:3px}.note{color:#6e7a71;font-size:13px;margin:14px 0 0}" +
+    ".foot{color:#98a29a;font-size:12px;letter-spacing:.12em;text-align:center;margin:20px 0 0}" +
+    "@media print{body{background:#fff;padding:0}.slip{box-shadow:none;border:1px solid #999;border-radius:0;max-width:none}}</style></head><body>" +
+    "<div class=\"slip\"><div class=\"head\"><h1>" + esc(meta.company) + " 工资条</h1><div class=\"rule\"></div></div>" +
+    "<div class=\"meta\">" + mi("姓名", p.name) + (p.code ? mi("工号", p.code) : "") +
+    (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", meta.month) + "</div>" +
+    "<table><thead><tr><th>项目</th><th class=\"amt\">金额（元）</th></tr></thead><tbody>" + rows.join("") +
+    "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
+    "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
+    "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
+    (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
+    "<p class=\"foot\">本工资条仅供个人核对 · 如有疑问请联系财务</p></div></body></html>";
 }
 function checkCSV(persons){
   const lines = ["\uFEFF姓名,工号,部门/岗位,应发合计,扣款合计,实发,校验结果"];
@@ -468,7 +574,7 @@ function renderMap(){
     const sample = (state.dataRows[0] || [])[j] || "";
     tr.innerHTML = "<td><code></code></td><td></td><td></td>";
     tr.children[0].firstChild.textContent = col.header;
-    tr.children[1].textContent = sample;
+    tr.children[1].className = "sample"; tr.children[1].textContent = sample;
     const sel = document.createElement("select");
     Object.keys(ROLE_LABEL).forEach(function(r){
       const o = document.createElement("option");
@@ -558,22 +664,23 @@ function renderSlips(){
     const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
     const net = p.net != null ? p.net : income - deduct;
     let rows = "";
-    p.incomeItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td>" + fmt(it.cents) + "</td></tr>"; });
-    p.deductItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td>-" + fmt(it.cents) + "</td></tr>"; });
+    p.incomeItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td class=\"amt\">" + fmt(it.cents) + "</td></tr>"; });
+    p.deductItems.forEach(function(it){ rows += "<tr class=\"ded\"><td>" + esc(it.label) + "</td><td class=\"amt\">-" + fmt(it.cents) + "</td></tr>"; });
+    const mi = function(k, v){ return "<span class=\"mi\"><span class=\"k\">" + k + "</span><span class=\"v\">" + esc(v) + "</span></span>"; };
     div.innerHTML =
-      "<h3>" + esc(m.company) + " 工资条</h3>" +
-      "<p class=\"meta\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") +
-      (p.dept ? " · " + esc(p.dept) : "") + " · 发薪月份 " + esc(m.month) + "</p>" +
+      "<div class=\"slip-head\"><h3>" + esc(m.company) + " 工资条</h3><div class=\"slip-rule\"></div></div>" +
+      "<div class=\"slip-meta\">" + mi("姓名", p.name) + (p.code ? mi("工号", p.code) : "") +
+      (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", m.month) + "</div>" +
       (p.ok
         ? "<p class=\"oktag\">✓ 校验通过</p>"
         : "<p class=\"errbox\">✕ 校验不通过，未进入打印与打包：<br>" + esc(p.errors.join("；")) + "</p>") +
-      "<table>" + rows +
-      "<tr class=\"total\"><td>应发合计</td><td>" + fmt(income) + "</td></tr>" +
-      "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
-      "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
-      (p.ok ? "" : "<p class=\"excluded\">此张有误，不打印、不打包</p>") +
+      "<table><thead><tr><th>项目</th><th class=\"amt\">金额（元）</th></tr></thead><tbody>" + rows +
+      "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
+      "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
+      "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
+      (p.ok ? "" : "<p class=\"excluded\">此张有误 · 不打印不打包</p>") +
       (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
-      "<p class=\"note\">本工资条仅供个人核对；如有疑问请联系财务。</p>";
+      "<p class=\"foot\">本工资条仅供个人核对 · 如有疑问请联系财务</p>";
     box.appendChild(div);
   });
 }
