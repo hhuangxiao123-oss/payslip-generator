@@ -53,8 +53,8 @@ const headers = csvRows[0];
 const expectedRoles = ["name","code","income","income","income","income","deduct","deduct","deduct","incomeTotal","deductTotal","net"];
 const gotRoles = headers.map((h) => P.guessRole(h, []));
 t("12 列角色全认对", eq(gotRoles, expectedRoles), JSON.stringify(gotRoles));
-t("未知数字列默认忽略不瞎猜", P.guessRole("备注1", ["123"]) === "ignore");
-t("未知文本列默认忽略", P.guessRole("部门", ["销售部"]) === "ignore");
+t("未知数字列默认忽略不瞎猜", P.guessRole("自定义列1", ["123"]) === "ignore");
+t("未知文本列默认忽略", P.guessRole("入职日期", ["2024-01-01"]) === "ignore");
 
 // --- 4b. 记住的映射优先于自动识别 ---
 t("记住的映射优先于自动猜测", P.resolveRole("绩效奖金", [], {"绩效奖金":"deduct"}) === "deduct");
@@ -163,6 +163,26 @@ t("扣款写负数、占位符 0 的两行都验算通过", negRes.okCount === 2
   JSON.stringify(negRes.persons.map((p) => p.errors)));
 t("负数扣款在工资条上只显示一个负号", P.slipHTML(negRes.persons[0], meta).includes("-800.00")
   && !P.slipHTML(negRes.persons[0], meta).includes("--800"));
+
+// --- 13. 部门/备注显示在条上；分组行/空行跳过 ---
+t("部门/岗位名称认作部门，岗位工资仍是应发", P.guessRole("部门", []) === "dept"
+  && P.guessRole("岗位", []) === "dept" && P.guessRole("岗位工资", []) === "income");
+t("备注认作备注角色", P.guessRole("备注", []) === "note");
+const deptCols = ["姓名", "部门", "基本工资", "社保", "实发", "备注"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const deptRes = P.verifyRows(deptCols, [
+  ["销售部", "", "", "", "", ""],
+  ["孙八", "销售部", "6000", "800", "5200", "含补发上月绩效"],
+  ["", "", "", "", "", ""],
+  ["周九", "技术部", "7000", "900", "6100", ""],
+]);
+t("分组行与空行被跳过、只剩 2 人", deptRes.persons.length === 2 && deptRes.skipped.length === 2,
+  JSON.stringify([deptRes.persons.length, deptRes.skipped]));
+t("带部门备注的两行验算通过", deptRes.okCount === 2 && deptRes.errCount === 0,
+  JSON.stringify(deptRes.persons.map((p) => p.errors)));
+const deptSlip = P.slipHTML(deptRes.persons[0], meta);
+t("工资条显示部门与备注", deptSlip.includes("销售部") && deptSlip.includes("含补发上月绩效"));
+t("核对表含部门列", P.checkCSV(deptRes.persons).split("\n")[1].includes("销售部"));
 
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

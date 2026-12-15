@@ -108,7 +108,7 @@ footer p{margin:6px 0}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）和表末的“合计/总计”等汇总行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）、表末的“合计/总计”汇总行和中间的部门分组行/空行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。部门/岗位和备注列会显示在工资条上。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -144,7 +144,7 @@ footer p{margin:6px 0}
  * DOM 部分只在 document 存在时初始化。数据全程只在浏览器本地处理。 */
 const ROOT = typeof window !== "undefined" ? window : globalThis;
 
-const ROLE_LABEL = {name:"姓名",code:"工号",income:"应发项目",deduct:"扣款项目",incomeTotal:"应发合计",deductTotal:"扣款合计",net:"实发",ignore:"忽略"};
+const ROLE_LABEL = {name:"姓名",code:"工号",dept:"部门/岗位",income:"应发项目",deduct:"扣款项目",incomeTotal:"应发合计",deductTotal:"扣款合计",net:"实发",note:"备注（显示在条上）",ignore:"忽略"};
 
 /* ---------- 解析：自动识别 TSV（Excel 粘贴）或 CSV ---------- */
 function parseDelimited(text){
@@ -205,6 +205,8 @@ function guessRole(header, samples){
   const h = String(header == null ? "" : header).trim();
   if(/姓名|name/i.test(h)) return "name";
   if(/工号|员工号|员工编号|编号|工牌/i.test(h)) return "code";
+  if(/部门|岗位名称|职位名称|职务名称/.test(h) || h === "岗位" || h === "职位") return "dept";
+  if(/^备注|^说明$|备注说明/.test(h)) return "note";
   if(/应发合计|应发总额|应发总计|应发工资|应付合计/.test(h)) return "incomeTotal";
   if(/扣款合计|扣除合计|扣款总额|代扣合计|扣除总额|扣款总计|扣除总计|应扣合计|应扣总计|代扣总计/.test(h)) return "deductTotal";
   if(/实发|到手|实领|净发/.test(h)) return "net";
@@ -257,24 +259,28 @@ function verifyRows(columns, dataRows){
   const seen = {}; /* 姓名|工号 -> 行号 */
   dataRows.forEach(function(row, idx){
     const rowNo = idx + 1;
-    const p = {rowNo:rowNo, name:"", code:"", incomeItems:[], deductItems:[],
+    const p = {rowNo:rowNo, name:"", code:"", dept:"", note:"", hasMoney:false,
+               incomeItems:[], deductItems:[],
                incomeTotal:null, deductTotal:null, net:null, errors:[], warnings:[]};
     columns.forEach(function(col, j){
       const raw = row[j] == null ? "" : row[j];
       const role = col.role;
       if(role === "name"){ p.name = String(raw).trim(); }
       else if(role === "code"){ p.code = String(raw).trim(); }
+      else if(role === "dept"){ if(String(raw).trim()) p.dept = String(raw).trim(); }
+      else if(role === "note"){ const v = String(raw).trim(); if(v) p.note = p.note ? p.note + "；" + v : v; }
       else if(role === "income" || role === "deduct"){
         const m = parseMoney(raw);
         if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
         /* 有些总表把扣款写成负数（社保 -800），统一按正数记，工资条上再显示为 -800 */
-        else if(!m.empty){ (role === "income" ? p.incomeItems : p.deductItems)
+        else if(!m.empty){ p.hasMoney = true; (role === "income" ? p.incomeItems : p.deductItems)
           .push({label:col.header, cents: role === "deduct" ? Math.abs(m.cents) : m.cents}); }
       }
       else if(role === "incomeTotal" || role === "deductTotal" || role === "net"){
         const m = parseMoney(raw);
         if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
         else if(!m.empty){
+          p.hasMoney = true;
           if(role === "incomeTotal") p.incomeTotal = m.cents;
           else if(role === "deductTotal") p.deductTotal = Math.abs(m.cents);
           else p.net = m.cents;
@@ -282,6 +288,10 @@ function verifyRows(columns, dataRows){
       }
     });
     if(isSummaryName(p.name)){ skipped.push({rowNo:rowNo, name:p.name}); return; }
+    /* 分组行/空行（如单独一行“销售部”、整行没金额）不是人，不生成 0 元工资条，跳过并明示 */
+    if(!p.hasMoney && p.errors.length === 0){
+      skipped.push({rowNo:rowNo, name:p.name || p.dept || "空行"}); return;
+    }
     if(!p.name) p.errors.push("姓名为空，无法生成");
     const incomeSum = p.incomeItems.reduce(function(a, it){ return a + it.cents; }, 0);
     const deductSum = p.deductItems.reduce(function(a, it){ return a + it.cents; }, 0);
@@ -387,21 +397,23 @@ function slipHTML(p, meta){
     "td:first-child{text-align:left}.total td{font-weight:700;border-top:2px solid #1f2937}.net{font-size:18px}" +
     ".muted{color:#6b7280;font-size:13px}</style></head><body>" +
     "<h1>" + esc(meta.company) + " 工资条</h1>" +
-    "<p class=\"muted\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") + " · 发薪月份 " + esc(meta.month) + "</p>" +
+    "<p class=\"muted\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") +
+    (p.dept ? " · " + esc(p.dept) : "") + " · 发薪月份 " + esc(meta.month) + "</p>" +
     "<table>" + rows.join("") +
     "<tr class=\"total\"><td>应发合计</td><td>" + fmt(income) + "</td></tr>" +
     "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
     "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
+    (p.note ? "<p class=\"muted\">备注：" + esc(p.note) + "</p>" : "") +
     "<p class=\"muted\">本工资条仅供个人核对；如有疑问请联系财务。</p></body></html>";
 }
 function checkCSV(persons){
-  const lines = ["\uFEFF姓名,工号,应发合计,扣款合计,实发,校验结果"];
+  const lines = ["\uFEFF姓名,工号,部门/岗位,应发合计,扣款合计,实发,校验结果"];
   persons.forEach(function(p){
     const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
     const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
     const net = p.net != null ? p.net : income - deduct;
     const res = p.ok ? "通过" : "不通过：" + p.errors.join("；");
-    lines.push([p.name, p.code, fmt(income), fmt(deduct), fmt(net), "\"" + res.replace(/"/g, "\"\"") + "\""].join(","));
+    lines.push([p.name, p.code, "\"" + String(p.dept || "").replace(/"/g, "\"\"") + "\"", fmt(income), fmt(deduct), fmt(net), "\"" + res.replace(/"/g, "\"\"") + "\""].join(","));
   });
   return lines.join("\n");
 }
@@ -476,7 +488,7 @@ function verifyAndRender(){
   const skipNote = (state.titleRows
       ? " 已自动跳过表头上方的 " + state.titleRows + " 行标题行。" : "")
     + (res.skipped && res.skipped.length
-      ? " 已自动跳过 " + res.skipped.length + " 行汇总行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "");
+      ? " 已自动跳过 " + res.skipped.length + " 行汇总/分组/空行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "");
   if(res.persons.length === 0){
     sum.className = "summary bad"; sum.textContent = "没有读到有效数据行，请检查粘贴内容。";
     $("verify-errors").innerHTML = "";
@@ -550,7 +562,8 @@ function renderSlips(){
     p.deductItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td>-" + fmt(it.cents) + "</td></tr>"; });
     div.innerHTML =
       "<h3>" + esc(m.company) + " 工资条</h3>" +
-      "<p class=\"meta\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") + " · 发薪月份 " + esc(m.month) + "</p>" +
+      "<p class=\"meta\">" + esc(p.name) + (p.code ? "（工号 " + esc(p.code) + "）" : "") +
+      (p.dept ? " · " + esc(p.dept) : "") + " · 发薪月份 " + esc(m.month) + "</p>" +
       (p.ok
         ? "<p class=\"oktag\">✓ 校验通过</p>"
         : "<p class=\"errbox\">✕ 校验不通过，未进入打印与打包：<br>" + esc(p.errors.join("；")) + "</p>") +
@@ -559,6 +572,7 @@ function renderSlips(){
       "<tr class=\"total\"><td>扣款合计</td><td>-" + fmt(deduct) + "</td></tr>" +
       "<tr class=\"total net\"><td>实发</td><td>" + fmt(net) + "</td></tr></table>" +
       (p.ok ? "" : "<p class=\"excluded\">此张有误，不打印、不打包</p>") +
+      (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
       "<p class=\"note\">本工资条仅供个人核对；如有疑问请联系财务。</p>";
     box.appendChild(div);
   });
