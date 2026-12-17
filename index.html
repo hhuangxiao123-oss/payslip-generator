@@ -123,6 +123,9 @@ table.map td.sample{color:var(--muted);font-variant-numeric:tabular-nums}
 .slip tr.net .cur{font-size:16px;color:var(--gold);margin-right:3px}
 .slip .excluded{display:inline-block;color:var(--red);border:1.5px solid var(--red);border-radius:6px;
   padding:2px 12px;font-size:13px;font-weight:700;letter-spacing:.14em;transform:rotate(-2deg);margin:14px 0 0}
+.slip .words{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:12px 0 0}
+.slip .words .k{color:var(--faint);font-size:12.5px;letter-spacing:.24em;flex:none}
+.slip .words .v{font-family:var(--serif);font-size:15.5px;font-weight:600;letter-spacing:.08em;text-align:right}
 .slip .note{color:var(--muted);font-size:13px;margin:14px 0 0}
 .slip .foot{color:var(--faint);font-size:12px;letter-spacing:.12em;text-align:center;margin:20px 0 0}
 
@@ -313,6 +316,51 @@ function fmt(cents){
   const abs = Math.abs(cents);
   const s = (abs / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return (neg ? "-" : "") + s;
+}
+/* 实发金额大写（人民币大写）：正式单据防涂改、防看错位数。入参为分。 */
+function amountWords(cents){
+  const DIGITS = "零壹贰叁肆伍陆柒捌玖";
+  const SMALL = ["", "拾", "佰", "仟"];
+  const GROUP = ["", "万", "亿", "兆"];
+  const neg = cents < 0;
+  const abs = Math.abs(Math.round(cents));
+  const yuan = Math.floor(abs / 100), jiao = Math.floor(abs / 10) % 10, fen = abs % 10;
+  function groupWords(n){ /* 1–9999，组内零只写一个、尾零不写 */
+    let out = "", zero = false;
+    for(let p = 3; p >= 0; p--){
+      const d = Math.floor(n / Math.pow(10, p)) % 10;
+      if(d === 0){ zero = true; continue; }
+      if(zero && out) out += "零";
+      zero = false;
+      out += DIGITS[d] + SMALL[p];
+    }
+    return out;
+  }
+  let intPart = "";
+  if(yuan === 0){ intPart = (jiao === 0 && fen === 0) ? "零元" : ""; }
+  else {
+    const groups = [];
+    let rest = yuan;
+    while(rest > 0){ groups.push(rest % 10000); rest = Math.floor(rest / 10000); }
+    let lastNonzeroPos = -1; /* 已写出的最后一个非零数字的位置（10 的幂次） */
+    for(let gi = groups.length - 1; gi >= 0; gi--){
+      const g = groups[gi];
+      if(g === 0) continue;
+      const firstPos = gi * 4 + String(g).length - 1;
+      /* 与上一个非零数字之间隔着零位（如 壹佰万…壹仟 中间的万位是零），补一个零 */
+      if(intPart && lastNonzeroPos > firstPos + 1) intPart += "零";
+      intPart += groupWords(g) + GROUP[gi];
+      /* 本组最后一个非零数字的位置 */
+      let p = 0; while(Math.floor(g / Math.pow(10, p)) % 10 === 0) p++;
+      lastNonzeroPos = gi * 4 + p;
+    }
+    intPart += "元";
+  }
+  let frac = "";
+  if(jiao === 0 && fen === 0) frac = "整";
+  else if(fen === 0) frac = DIGITS[jiao] + "角整";
+  else frac = (jiao ? DIGITS[jiao] + "角" : (yuan ? "零" : "")) + DIGITS[fen] + "分";
+  return (neg ? "负" : "") + intPart + frac;
 }
 function esc(s){
   return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -526,7 +574,11 @@ function slipHTML(p, meta){
     "tr.net td{border-bottom:none;border-top:2px solid #1d2621;padding-top:14px;vertical-align:baseline}" +
     "tr.net td:first-child{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:16px;font-weight:700;letter-spacing:.2em}" +
     "tr.net .amt{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:27px;font-weight:700;color:#093e2f}" +
-    ".cur{font-size:16px;color:#b08a3c;margin-right:3px}.note{color:#6e7a71;font-size:13px;margin:14px 0 0}" +
+    ".cur{font-size:16px;color:#b08a3c;margin-right:3px}" +
+    ".words{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:12px 0 0}" +
+    ".words .k{color:#98a29a;font-size:12.5px;letter-spacing:.24em;flex:none}" +
+    ".words .v{font-family:\"Songti SC\",\"STSong\",\"Noto Serif CJK SC\",\"SimSun\",serif;font-size:15.5px;font-weight:600;letter-spacing:.08em;text-align:right}" +
+    ".note{color:#6e7a71;font-size:13px;margin:14px 0 0}" +
     ".foot{color:#98a29a;font-size:12px;letter-spacing:.12em;text-align:center;margin:20px 0 0}" +
     "@media print{body{background:#fff;padding:0}.slip{box-shadow:none;border:1px solid #999;border-radius:0;max-width:none}}</style></head><body>" +
     "<div class=\"slip\"><div class=\"head\"><h1>" + esc(meta.company) + " 工资条</h1><div class=\"rule\"></div></div>" +
@@ -536,6 +588,7 @@ function slipHTML(p, meta){
     "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
     "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
     "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
+    "<p class=\"words\"><span class=\"k\">大写</span><span class=\"v\">" + amountWords(net) + "</span></p>" +
     (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
     "<p class=\"foot\">本工资条仅供个人核对 · 如有疑问请联系财务</p></div></body></html>";
 }
@@ -562,7 +615,7 @@ function defaultMonth(d){
   return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
 }
 
-ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, esc:esc,
+ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, amountWords:amountWords, esc:esc,
   isPageBreak:isPageBreak, defaultMonth:defaultMonth,
   guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
   isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
@@ -722,6 +775,7 @@ function renderSlips(){
       "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
       "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
       "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
+      (p.ok ? "<p class=\"words\"><span class=\"k\">大写</span><span class=\"v\">" + amountWords(net) + "</span></p>" : "") +
       (p.ok ? "" : "<p class=\"excluded\">此张有误 · 不打印不打包</p>") +
       (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
       "<p class=\"foot\">本工资条仅供个人核对 · 如有疑问请联系财务</p>";

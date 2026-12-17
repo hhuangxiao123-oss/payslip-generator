@@ -193,5 +193,17 @@ t("只有1人时任何排版都不换页", !P.isPageBreak(0, 1, 1) && !P.isPageB
 t("默认月份为当月 YYYY-MM", P.defaultMonth(new Date(2026, 11, 15)) === "2026-12"
   && P.defaultMonth(new Date(2027, 0, 3)) === "2027-01");
 
+// --- 15. 实发金额大写（人民币大写） ---
+t("大写 8300.00 = 捌仟叁佰元整", P.amountWords(830000) === "捌仟叁佰元整", P.amountWords(830000));
+t("大写 0 = 零元整", P.amountWords(0) === "零元整", P.amountWords(0));
+t("大写 10010 = 壹万零壹拾元整", P.amountWords(1001000) === "壹万零壹拾元整", P.amountWords(1001000));
+t("大写 10001 = 壹万零壹元整", P.amountWords(1000100) === "壹万零壹元整", P.amountWords(1000100));
+t("大写 11000 = 壹万壹仟元整（相邻非零不补零）", P.amountWords(1100000) === "壹万壹仟元整", P.amountWords(1100000));
+t("大写 1001000 = 壹佰万零壹仟元整（万位为零要补）", P.amountWords(100100000) === "壹佰万零壹仟元整", P.amountWords(100100000));
+t("大写 1234567.89 角分齐全", P.amountWords(123456789) === "壹佰贰拾叁万肆仟伍佰陆拾柒元捌角玖分", P.amountWords(123456789));
+t("大写 10.05 = 壹拾元零伍分", P.amountWords(1005) === "壹拾元零伍分", P.amountWords(1005));
+t("大写 10.50 = 壹拾元伍角整", P.amountWords(1050) === "壹拾元伍角整", P.amountWords(1050));
+t("工资条含实发大写", slip.includes("捌仟叁佰元整"));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
