@@ -193,13 +193,14 @@ footer b{color:var(--ink)}
 
 <section class="card" id="step-input">
 <h2><span class="step">1</span>粘贴工资总表</h2>
-<p class="hint">从 Excel 里复制整张表（含表头）粘贴到下面，或上传 CSV 文件。数据只在您的浏览器里处理，不会上传到任何服务器。</p>
+<p class="hint">从 Excel 里复制整张表（含表头）粘贴到下面，或直接上传 Excel（.xlsx）/ CSV 文件。文件只在您的浏览器里本地解析，数据不会上传到任何服务器。</p>
 <textarea id="paste" placeholder="例如：&#10;姓名&#9;工号&#9;基本工资&#9;绩效奖金&#9;社保&#9;实发&#10;张三&#9;001&#9;6000&#9;1500&#9;800&#9;6700"></textarea>
 <div class="btnrow">
-<label class="btn">上传 CSV 文件<input type="file" id="file" accept=".csv,.txt,.tsv" class="hidden"></label>
+<label class="btn">上传 Excel / CSV 文件<input type="file" id="file" accept=".xlsx,.csv,.txt,.tsv" class="hidden"></label>
 <button class="btn" id="btn-demo" type="button">填入示例数据（5 人）</button>
 <button class="btn" id="btn-clear" type="button">清空</button>
 </div>
+<p class="hint hidden" id="file-msg" role="status"></p>
 </section>
 
 <section class="card" id="step-meta">
@@ -247,7 +248,7 @@ footer b{color:var(--ink)}
 <section class="card" id="howto">
 <h2>怎么用</h2>
 <ol class="steps">
-<li><b>粘贴总表</b><br>在 Excel 里打开工资总表，全选复制，粘贴到第一步。</li>
+<li><b>粘贴或上传总表</b><br>在 Excel 里全选复制粘贴，或直接上传 .xlsx 文件（本地解析，不上传）。</li>
 <li><b>检查列映射</b><br>确认姓名、应发、扣款、实发各列认对了。</li>
 <li><b>看验算结果</b><br>标红的行先回总表改对，再重新生成。</li>
 <li><b>打印或打包</b><br>每页 1/2/3 张可选打印（可另存 PDF），或下载 ZIP 逐个发送。</li>
@@ -615,7 +616,148 @@ function defaultMonth(d){
   return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
 }
 
+/* ---------- Excel (.xlsx) 本地解析 ----------
+ * xlsx 本质是 zip 包（deflate 压缩的 XML）。纯前端解包：读中央目录定位条目，
+ * 用浏览器自带的 DecompressionStream 解压，不引任何 CDN、不上传文件。
+ * 只取第一张工作表；公式单元格用文件里缓存的计算结果值。 */
+function zipEntries(bytes){
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for(let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 65536; i--){
+    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd < 0) throw new Error("不是有效的 xlsx 文件");
+  const count = dv.getUint16(eocd + 10, true);
+  let pos = dv.getUint32(eocd + 16, true);
+  const entries = {};
+  for(let n = 0; n < count; n++){
+    if(dv.getUint32(pos, true) !== 0x02014b50) break;
+    const method = dv.getUint16(pos + 10, true);
+    const compSize = dv.getUint32(pos + 20, true);
+    const nameLen = dv.getUint16(pos + 28, true);
+    const extraLen = dv.getUint16(pos + 30, true);
+    const commentLen = dv.getUint16(pos + 32, true);
+    const localOff = dv.getUint32(pos + 42, true);
+    const name = new TextDecoder("utf-8").decode(bytes.slice(pos + 46, pos + 46 + nameLen));
+    const lhNameLen = dv.getUint16(localOff + 26, true);
+    const lhExtraLen = dv.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lhNameLen + lhExtraLen;
+    entries[name] = {method:method, data:bytes.slice(dataStart, dataStart + compSize)};
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+async function inflateRaw(data){
+  if(typeof DecompressionStream === "undefined") throw new Error("浏览器太旧，不支持本地解析 xlsx，请改用粘贴");
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function zipEntryText(entries, name, inflate){
+  const e = entries[name];
+  if(!e) return null;
+  const raw = e.method === 0 ? e.data : await (inflate || inflateRaw)(e.data);
+  return new TextDecoder("utf-8").decode(raw);
+}
+function xmlUnescape(s){
+  return String(s == null ? "" : s)
+    .replace(/&#x([0-9a-fA-F]+);/g, function(_, h){ return String.fromCodePoint(parseInt(h, 16)); })
+    .replace(/&#(\d+);/g, function(_, d){ return String.fromCodePoint(Number(d)); })
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+function parseSharedStrings(xml){
+  if(!xml) return [];
+  const out = [];
+  const siRe = /<si>([\s\S]*?)<\/si>/g;
+  let m;
+  while((m = siRe.exec(xml)) !== null){
+    const parts = [];
+    const tRe = /<t[^>]*>([\s\S]*?)<\/t>/g;
+    let tm;
+    while((tm = tRe.exec(m[1])) !== null) parts.push(xmlUnescape(tm[1]));
+    out.push(parts.join(""));
+  }
+  return out;
+}
+function colIndex(ref){
+  const m = /^([A-Z]+)/.exec(String(ref || ""));
+  if(!m) return -1;
+  let n = 0;
+  for(let i = 0; i < m[1].length; i++) n = n * 26 + (m[1].charCodeAt(i) - 64);
+  return n - 1;
+}
+function sheetXmlToRows(xml, shared){
+  const rows = [];
+  const rowRe = /<row[^>]*>([\s\S]*?)<\/row>/g;
+  let rm;
+  while((rm = rowRe.exec(xml)) !== null){
+    const cells = [];
+    const cellRe = /<c\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cm, nextCol = 0;
+    while((cm = cellRe.exec(rm[1])) !== null){
+      const attrs = cm[1], inner = cm[2] || "";
+      const refM = /\br="([A-Z]+\d+)"/.exec(attrs);
+      const typeM = /\bt="([A-Za-z]+)"/.exec(attrs);
+      const idx = refM ? colIndex(refM[1]) : nextCol;
+      nextCol = idx + 1;
+      const vM = /<v>([\s\S]*?)<\/v>/.exec(inner);
+      let val = "";
+      if(typeM && typeM[1] === "s"){
+        val = vM ? (shared[Number(vM[1])] || "") : "";
+      } else if(typeM && typeM[1] === "inlineStr"){
+        const parts = [];
+        const tRe = /<t[^>]*>([\s\S]*?)<\/t>/g;
+        let tm;
+        while((tm = tRe.exec(inner)) !== null) parts.push(xmlUnescape(tm[1]));
+        val = parts.join("");
+      } else if(vM){
+        val = xmlUnescape(vM[1]);
+      }
+      while(cells.length <= idx) cells.push("");
+      cells[idx] = String(val).trim();
+    }
+    rows.push(cells);
+  }
+  while(rows.length && rows[rows.length - 1].every(function(c){ return c === ""; })) rows.pop();
+  return rows;
+}
+async function readXlsx(bytes, inflate){
+  const entries = zipEntries(bytes);
+  const shared = parseSharedStrings(await zipEntryText(entries, "xl/sharedStrings.xml", inflate));
+  /* 第一张工作表：按 workbook.xml 的顺序 + rels 解析，找不到就退回 sheet1 */
+  let sheetName = null;
+  const wb = await zipEntryText(entries, "xl/workbook.xml", inflate);
+  const rels = await zipEntryText(entries, "xl/_rels/workbook.xml.rels", inflate);
+  if(wb && rels){
+    const firstSheet = /<sheet[^>]*r:id="([^"]+)"/.exec(wb);
+    if(firstSheet){
+      const relRe = /<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g;
+      let m;
+      while((m = relRe.exec(rels)) !== null){
+        if(m[1] === firstSheet[1]){
+          sheetName = m[2].replace(/^\//, "").replace(/^xl\//, "");
+          sheetName = "xl/" + sheetName;
+          break;
+        }
+      }
+    }
+  }
+  if(!sheetName || !entries[sheetName]){
+    sheetName = entries["xl/worksheets/sheet1.xml"] ? "xl/worksheets/sheet1.xml"
+      : Object.keys(entries).filter(function(n){ return /^xl\/worksheets\/[^/]+\.xml$/.test(n); }).sort()[0];
+  }
+  if(!sheetName) throw new Error("xlsx 里没找到工作表");
+  const sheetXml = await zipEntryText(entries, sheetName, inflate);
+  return sheetXmlToRows(sheetXml, shared);
+}
+function rowsToTsv(rows){
+  return rows.map(function(r){
+    return r.map(function(c){ return String(c == null ? "" : c).replace(/[\t\r\n]+/g, " "); }).join("\t");
+  }).join("\n");
+}
+
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, amountWords:amountWords, esc:esc,
+  readXlsx:readXlsx, rowsToTsv:rowsToTsv, parseSharedStrings:parseSharedStrings, sheetXmlToRows:sheetXmlToRows,
   isPageBreak:isPageBreak, defaultMonth:defaultMonth,
   guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
   isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
@@ -836,14 +978,32 @@ function init(){
   $("file").addEventListener("change", function(ev){
     const f = ev.target.files && ev.target.files[0];
     if(!f) return;
+    const msg = $("file-msg");
     const rd = new FileReader();
-    rd.onload = function(){
+    rd.onload = async function(){
       const buf = rd.result;
-      let text = "";
-      try { text = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
-      catch(e){ text = new TextDecoder("gbk").decode(buf); }
-      $("paste").value = text;
-      run();
+      try {
+        if(/\.xlsx$/i.test(f.name)){
+          const rows = await readXlsx(new Uint8Array(buf));
+          if(!rows.length) throw new Error("第一张工作表是空的");
+          $("paste").value = rowsToTsv(rows);
+          msg.textContent = "已在本地解析 " + f.name + "（第一张工作表，共 " + rows.length + " 行），文件没有上传。";
+          msg.classList.remove("hidden");
+        } else if(/\.xls$/i.test(f.name)){
+          throw new Error("旧版 .xls 暂不支持，请在 Excel 里另存为 .xlsx，或复制整表粘贴到上面");
+        } else {
+          let text = "";
+          try { text = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
+          catch(e){ text = new TextDecoder("gbk").decode(buf); }
+          $("paste").value = text;
+          msg.classList.add("hidden");
+        }
+        run();
+      } catch(e){
+        msg.textContent = "文件没读成：" + (e && e.message ? e.message : e) + "。也可以复制整表粘贴到上面的框里。";
+        msg.classList.remove("hidden");
+      }
+      ev.target.value = "";
     };
     rd.readAsArrayBuffer(f);
   });

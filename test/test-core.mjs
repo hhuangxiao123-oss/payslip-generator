@@ -12,7 +12,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
 if (!m) { console.error("FAIL: index.html 里没找到 <script>"); process.exit(1); }
 
-const sandbox = { window: {}, TextEncoder, console };
+const sandbox = { window: {}, TextEncoder, TextDecoder, console };
 vm.createContext(sandbox);
 vm.runInContext(m[1], sandbox);
 const P = sandbox.window.Payslip;
@@ -204,6 +204,67 @@ t("大写 1234567.89 角分齐全", P.amountWords(123456789) === "壹佰贰拾�
 t("大写 10.05 = 壹拾元零伍分", P.amountWords(1005) === "壹拾元零伍分", P.amountWords(1005));
 t("大写 10.50 = 壹拾元伍角整", P.amountWords(1050) === "壹拾元伍角整", P.amountWords(1050));
 t("工资条含实发大写", slip.includes("捌仟叁佰元整"));
+
+// --- 16. Excel (.xlsx) 本地解析：共享字符串/数字/公式缓存/稀疏单元格 + 真 deflate ---
+import zlib from "node:zlib";
+const xlsxShared = ["姓名", "基本工资", "社保", "实发", "张伟", "陈静"];
+const xlsxSheet = `<?xml version="1.0"?><worksheet><sheetData>
+<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>
+<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><v>6000</v></c><c r="C2"><v>800</v></c><c r="D2"><f>B2-C2</f><v>5200</v></c></row>
+<row r="3"><c r="A3" t="inlineStr"><is><t>陈静</t></is></c><c r="B3"><v>6000</v></c><c r="D3"><v>5150</v></c></row>
+</sheetData></worksheet>`;
+const xlsxFiles = [
+  { name: "xl/workbook.xml", content: `<workbook xmlns:r="urn:x"><sheets><sheet name="工资表" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+  { name: "xl/_rels/workbook.xml.rels", content: `<Relationships><Relationship Id="rId1" Type="urn:worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+  { name: "xl/sharedStrings.xml", content: `<sst>${xlsxShared.map((s) => `<si><t>${s}</t></si>`).join("")}</sst>` },
+  { name: "xl/worksheets/sheet1.xml", content: xlsxSheet },
+];
+// STORE 方式（buildZip）先测结构解析
+const storeRows = await P.readXlsx(P.buildZip(xlsxFiles));
+t("xlsx 表头解析正确", eq(storeRows[0], ["姓名", "基本工资", "社保", "实发"]), JSON.stringify(storeRows[0]));
+t("xlsx 公式单元格取缓存值", storeRows[1][3] === "5200", JSON.stringify(storeRows[1]));
+t("xlsx inlineStr 与稀疏单元格（缺社保列补空）", eq(storeRows[2], ["陈静", "6000", "", "5150"]), JSON.stringify(storeRows[2]));
+// 真 deflate 压缩（真实 Excel 的方式），注入 zlib 解压验证同一条路径
+function buildDeflateZip(files) {
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const nameB = Buffer.from(f.name), raw = Buffer.from(f.content);
+    const comp = zlib.deflateRawSync(raw), crc = P.crc32(new Uint8Array(raw));
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);
+    lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(nameB.length, 26);
+    chunks.push(lh, nameB, comp);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nameB.length, 28); ch.writeUInt32LE(offset, 42);
+    central.push(ch, nameB);
+    offset += 30 + nameB.length + comp.length;
+  }
+  const centralSize = central.reduce((a, c) => a + c.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10); end.writeUInt32LE(centralSize, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...chunks, ...central, end]));
+}
+const deflateRows = await P.readXlsx(buildDeflateZip(xlsxFiles),
+  async (data) => new Uint8Array(zlib.inflateRawSync(Buffer.from(data))));
+t("xlsx deflate 压缩包解析一致", eq(deflateRows, storeRows), JSON.stringify(deflateRows));
+// 解析结果走完整验算：张伟通过，陈静实发对不上被拦
+const xCols = deflateRows[0].map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const xRes = P.verifyRows(xCols, deflateRows.slice(1));
+t("xlsx 数据验算 1 通过 1 拦住", xRes.okCount === 1 && xRes.errCount === 1
+  && xRes.persons[1].errors.some((e) => e.includes("实发不符")),
+  JSON.stringify(xRes.persons.map((p) => p.errors)));
+t("rowsToTsv 可被 parseDelimited 读回", eq(P.parseDelimited(P.rowsToTsv(deflateRows))[0], deflateRows[0]));
+let xlsxErr = false;
+try { await P.readXlsx(new TextEncoder().encode("not a zip")); } catch (e) { xlsxErr = true; }
+t("非 xlsx 文件报错不崩", xlsxErr);
 
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
