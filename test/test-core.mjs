@@ -266,5 +266,36 @@ let xlsxErr = false;
 try { await P.readXlsx(new TextEncoder().encode("not a zip")); } catch (e) { xlsxErr = true; }
 t("非 xlsx 文件报错不崩", xlsxErr);
 
+// --- 17. Excel 多工作表：封面排第一、工资表排第二，默认选工资表，可切换 ---
+const coverSheet = `<?xml version="1.0"?><worksheet><sheetData>
+<row r="1"><c r="A1" t="inlineStr"><is><t>本月工资说明</t></is></c></row>
+</sheetData></worksheet>`;
+const multiFiles = [
+  // 属性顺序故意打乱、Target 用绝对路径，验证不假设顺序/写法
+  { name: "xl/workbook.xml", content: `<workbook xmlns:r="urn:x"><sheets><sheet r:id="rId2" sheetId="2" name="封面说明"/><sheet name="12月工资表" r:id="rId1" sheetId="1"/><sheet name="考勤&amp;加班" sheetId="3" r:id="rId3"/></sheets></workbook>` },
+  { name: "xl/_rels/workbook.xml.rels", content: `<Relationships><Relationship Target="/xl/worksheets/sheet1.xml" Id="rId1"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Target="worksheets/sheet3.xml" Id="rId3"/></Relationships>` },
+  { name: "xl/sharedStrings.xml", content: `<sst>${xlsxShared.map((s) => `<si><t>${s}</t></si>`).join("")}</sst>` },
+  { name: "xl/worksheets/sheet1.xml", content: xlsxSheet },
+  { name: "xl/worksheets/sheet2.xml", content: coverSheet },
+  { name: "xl/worksheets/sheet3.xml", content: coverSheet },
+];
+const multiZip = P.buildZip(multiFiles);
+const sheetList = await P.listXlsxSheets(multiZip);
+t("多工作表清单按 workbook 顺序", eq(sheetList.map((s) => s.name), ["封面说明", "12月工资表", "考勤&加班"]),
+  JSON.stringify(sheetList));
+t("多工作表路径解析（绝对/相对 Target）", eq(sheetList.map((s) => s.path),
+  ["xl/worksheets/sheet2.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet3.xml"]),
+  JSON.stringify(sheetList.map((s) => s.path)));
+t("默认优先选名字带工资的表", P.pickSheetIndex(sheetList) === 1);
+t("没有工资字样时选第一张", P.pickSheetIndex([{ name: "Sheet1" }, { name: "Sheet2" }]) === 0);
+const defaultRows = await P.readXlsx(multiZip);
+t("readXlsx 默认读工资表不是封面", eq(defaultRows[0], ["姓名", "基本工资", "社保", "实发"]),
+  JSON.stringify(defaultRows[0]));
+const coverRows = await P.readXlsx(multiZip, undefined, sheetList[0].path);
+t("readXlsx 可指定切换到封面表", coverRows[0][0] === "本月工资说明", JSON.stringify(coverRows[0]));
+const singleList = await P.listXlsxSheets(P.buildZip(xlsxFiles));
+t("单工作表清单只有一张", singleList.length === 1 && singleList[0].name === "工资表",
+  JSON.stringify(singleList));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

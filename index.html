@@ -147,6 +147,11 @@ footer b{color:var(--ink)}
 .seg button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--gold)}
 .export-opt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 4px}
 .export-opt .lbl{font-size:13px;color:var(--muted);letter-spacing:.04em}
+.sheetpick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.sheetpick .lbl{font-size:13px;color:var(--muted);letter-spacing:.04em}
+.sheetpick button{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:7px 16px;font-size:13.5px;font-family:var(--sans);cursor:pointer}
+.sheetpick button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.sheetpick button:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
 
 @media (max-width:640px){
   h1{font-size:29px}.topband-in{padding:34px 20px 30px}.seal{display:none}
@@ -193,7 +198,7 @@ footer b{color:var(--ink)}
 
 <section class="card" id="step-input">
 <h2><span class="step">1</span>粘贴工资总表</h2>
-<p class="hint">从 Excel 里复制整张表（含表头）粘贴到下面，或直接上传 Excel（.xlsx）/ CSV 文件。文件只在您的浏览器里本地解析，数据不会上传到任何服务器。</p>
+<p class="hint">从 Excel 里复制整张表（含表头）粘贴到下面，或直接上传 Excel（.xlsx）/ CSV 文件。文件只在您的浏览器里本地解析，数据不会上传到任何服务器；Excel 里有多张工作表时可切换，默认优先用名字带“工资”的那张。</p>
 <textarea id="paste" placeholder="例如：&#10;姓名&#9;工号&#9;基本工资&#9;绩效奖金&#9;社保&#9;实发&#10;张三&#9;001&#9;6000&#9;1500&#9;800&#9;6700"></textarea>
 <div class="btnrow">
 <label class="btn">上传 Excel / CSV 文件<input type="file" id="file" accept=".xlsx,.csv,.txt,.tsv" class="hidden"></label>
@@ -201,6 +206,7 @@ footer b{color:var(--ink)}
 <button class="btn" id="btn-clear" type="button">清空</button>
 </div>
 <p class="hint hidden" id="file-msg" role="status"></p>
+<div class="sheetpick hidden" id="sheet-pick" role="group" aria-label="选择工作表"></div>
 </section>
 
 <section class="card" id="step-meta">
@@ -619,7 +625,7 @@ function defaultMonth(d){
 /* ---------- Excel (.xlsx) 本地解析 ----------
  * xlsx 本质是 zip 包（deflate 压缩的 XML）。纯前端解包：读中央目录定位条目，
  * 用浏览器自带的 DecompressionStream 解压，不引任何 CDN、不上传文件。
- * 只取第一张工作表；公式单元格用文件里缓存的计算结果值。 */
+ * 多张工作表可切换（默认优先名字带“工资”的那张）；公式单元格用文件里缓存的计算结果值。 */
 function zipEntries(bytes){
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
@@ -721,30 +727,59 @@ function sheetXmlToRows(xml, shared){
   while(rows.length && rows[rows.length - 1].every(function(c){ return c === ""; })) rows.pop();
   return rows;
 }
-async function readXlsx(bytes, inflate){
-  const entries = zipEntries(bytes);
-  const shared = parseSharedStrings(await zipEntryText(entries, "xl/sharedStrings.xml", inflate));
-  /* 第一张工作表：按 workbook.xml 的顺序 + rels 解析，找不到就退回 sheet1 */
-  let sheetName = null;
-  const wb = await zipEntryText(entries, "xl/workbook.xml", inflate);
-  const rels = await zipEntryText(entries, "xl/_rels/workbook.xml.rels", inflate);
-  if(wb && rels){
-    const firstSheet = /<sheet[^>]*r:id="([^"]+)"/.exec(wb);
-    if(firstSheet){
-      const relRe = /<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g;
-      let m;
-      while((m = relRe.exec(rels)) !== null){
-        if(m[1] === firstSheet[1]){
-          sheetName = m[2].replace(/^\//, "").replace(/^xl\//, "");
-          sheetName = "xl/" + sheetName;
-          break;
-        }
-      }
+/* 工作表清单：workbook.xml 给顺序和名字，rels 把 r:id 对到文件路径。
+ * 属性顺序各家生成器不一，逐个属性单独取，不假设顺序。 */
+function parseWorkbookSheets(wb, rels){
+  if(!wb) return [];
+  const targets = {};
+  if(rels){
+    const relRe = /<Relationship\b[^>]*>/g;
+    let m;
+    while((m = relRe.exec(rels)) !== null){
+      const id = /\bId="([^"]+)"/.exec(m[0]);
+      const tg = /\bTarget="([^"]+)"/.exec(m[0]);
+      if(id && tg) targets[id[1]] = tg[1];
     }
   }
-  if(!sheetName || !entries[sheetName]){
-    sheetName = entries["xl/worksheets/sheet1.xml"] ? "xl/worksheets/sheet1.xml"
-      : Object.keys(entries).filter(function(n){ return /^xl\/worksheets\/[^/]+\.xml$/.test(n); }).sort()[0];
+  const sheets = [];
+  const sheetRe = /<sheet\s[^>]*>/g;
+  let sm;
+  while((sm = sheetRe.exec(wb)) !== null){
+    const name = /\bname="([^"]*)"/.exec(sm[0]);
+    const rid = /\br:id="([^"]+)"/.exec(sm[0]);
+    let target = rid ? targets[rid[1]] : null;
+    if(!target) continue;
+    target = target.replace(/^\//, "").replace(/^(\.\.\/)+/, "");
+    if(target.indexOf("xl/") !== 0) target = "xl/" + target;
+    sheets.push({name: name ? xmlUnescape(name[1]) : "工作表" + (sheets.length + 1), path: target});
+  }
+  return sheets;
+}
+/* 默认选哪张：名字带工资/薪资/薪酬的优先（封面、说明常排第一），否则第一张 */
+function pickSheetIndex(sheets){
+  for(let i = 0; i < sheets.length; i++){
+    if(/工资|薪资|薪酬/.test(sheets[i].name)) return i;
+  }
+  return sheets.length ? 0 : -1;
+}
+async function listXlsxSheets(bytes, inflate){
+  const entries = zipEntries(bytes);
+  const wb = await zipEntryText(entries, "xl/workbook.xml", inflate);
+  const rels = await zipEntryText(entries, "xl/_rels/workbook.xml.rels", inflate);
+  const sheets = parseWorkbookSheets(wb, rels).filter(function(s){ return entries[s.path]; });
+  if(sheets.length) return sheets;
+  return Object.keys(entries)
+    .filter(function(n){ return /^xl\/worksheets\/[^/]+\.xml$/.test(n); }).sort()
+    .map(function(n, i){ return {name: "工作表" + (i + 1), path: n}; });
+}
+async function readXlsx(bytes, inflate, sheetPath){
+  const entries = zipEntries(bytes);
+  const shared = parseSharedStrings(await zipEntryText(entries, "xl/sharedStrings.xml", inflate));
+  let sheetName = (sheetPath && entries[sheetPath]) ? sheetPath : null;
+  if(!sheetName){
+    const sheets = await listXlsxSheets(bytes, inflate);
+    const idx = pickSheetIndex(sheets);
+    sheetName = idx >= 0 ? sheets[idx].path : null;
   }
   if(!sheetName) throw new Error("xlsx 里没找到工作表");
   const sheetXml = await zipEntryText(entries, sheetName, inflate);
@@ -757,7 +792,8 @@ function rowsToTsv(rows){
 }
 
 ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, amountWords:amountWords, esc:esc,
-  readXlsx:readXlsx, rowsToTsv:rowsToTsv, parseSharedStrings:parseSharedStrings, sheetXmlToRows:sheetXmlToRows,
+  readXlsx:readXlsx, listXlsxSheets:listXlsxSheets, parseWorkbookSheets:parseWorkbookSheets,
+  pickSheetIndex:pickSheetIndex, rowsToTsv:rowsToTsv, parseSharedStrings:parseSharedStrings, sheetXmlToRows:sheetXmlToRows,
   isPageBreak:isPageBreak, defaultMonth:defaultMonth,
   guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
   isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
@@ -774,6 +810,8 @@ const DEMO_TSV = [
 
 let state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
 let perPage = 1;
+/* 当前上传的 xlsx（只留在内存里，切工作表用；粘贴/清空/换文件即丢弃） */
+let xlsxFile = null;
 
 function $(id){ return document.getElementById(id); }
 function show(id){ $(id).classList.remove("hidden"); }
@@ -955,6 +993,42 @@ function applyPerPage(n){
     b.classList.toggle("on", Number(b.getAttribute("data-per")) === perPage);
   });
 }
+function renderSheetPick(){
+  const box = $("sheet-pick");
+  box.innerHTML = "";
+  if(!xlsxFile || xlsxFile.sheets.length < 2){ box.classList.add("hidden"); return; }
+  const lbl = document.createElement("span");
+  lbl.className = "lbl";
+  lbl.textContent = "这个文件有 " + xlsxFile.sheets.length + " 张工作表，正在用：";
+  box.appendChild(lbl);
+  xlsxFile.sheets.forEach(function(s, i){
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = s.name;
+    if(i === xlsxFile.active) b.className = "on";
+    b.addEventListener("click", function(){ loadSheet(i); });
+    box.appendChild(b);
+  });
+  box.classList.remove("hidden");
+}
+async function loadSheet(i){
+  if(!xlsxFile || !xlsxFile.sheets[i]) return;
+  const msg = $("file-msg");
+  try {
+    const rows = await readXlsx(xlsxFile.bytes, undefined, xlsxFile.sheets[i].path);
+    if(!rows.length) throw new Error("工作表「" + xlsxFile.sheets[i].name + "」是空的");
+    xlsxFile.active = i;
+    $("paste").value = rowsToTsv(rows);
+    msg.textContent = "已在本地解析 " + xlsxFile.name + "（工作表「" + xlsxFile.sheets[i].name +
+      "」，共 " + rows.length + " 行），文件没有上传。";
+    msg.classList.remove("hidden");
+    renderSheetPick();
+    run();
+  } catch(e){
+    msg.textContent = "文件没读成：" + (e && e.message ? e.message : e) + "。也可以复制整表粘贴到上面的框里。";
+    msg.classList.remove("hidden");
+  }
+}
 function init(){
   const saved = loadMeta();
   if(saved.company) $("company").value = saved.company;
@@ -969,6 +1043,8 @@ function init(){
   });
   let timer = null;
   $("paste").addEventListener("input", function(){
+    /* 手动改了粘贴内容，工作表切换就对不上当前数据了，收起 */
+    if(xlsxFile){ xlsxFile = null; renderSheetPick(); }
     clearTimeout(timer);
     timer = setTimeout(run, 300);
   });
@@ -984,11 +1060,13 @@ function init(){
       const buf = rd.result;
       try {
         if(/\.xlsx$/i.test(f.name)){
-          const rows = await readXlsx(new Uint8Array(buf));
-          if(!rows.length) throw new Error("第一张工作表是空的");
-          $("paste").value = rowsToTsv(rows);
-          msg.textContent = "已在本地解析 " + f.name + "（第一张工作表，共 " + rows.length + " 行），文件没有上传。";
-          msg.classList.remove("hidden");
+          const bytes = new Uint8Array(buf);
+          const sheets = await listXlsxSheets(bytes);
+          if(!sheets.length) throw new Error("xlsx 里没找到工作表");
+          xlsxFile = {name:f.name, bytes:bytes, sheets:sheets, active:pickSheetIndex(sheets)};
+          await loadSheet(xlsxFile.active);
+          ev.target.value = "";
+          return;
         } else if(/\.xls$/i.test(f.name)){
           throw new Error("旧版 .xls 暂不支持，请在 Excel 里另存为 .xlsx，或复制整表粘贴到上面");
         } else {
@@ -996,6 +1074,8 @@ function init(){
           try { text = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
           catch(e){ text = new TextDecoder("gbk").decode(buf); }
           $("paste").value = text;
+          xlsxFile = null;
+          renderSheetPick();
           msg.classList.add("hidden");
         }
         run();
@@ -1007,8 +1087,12 @@ function init(){
     };
     rd.readAsArrayBuffer(f);
   });
-  $("btn-demo").addEventListener("click", function(){ $("paste").value = DEMO_TSV; run(); });
+  $("btn-demo").addEventListener("click", function(){
+    xlsxFile = null; renderSheetPick();
+    $("paste").value = DEMO_TSV; run();
+  });
   $("btn-clear").addEventListener("click", function(){
+    xlsxFile = null; renderSheetPick();
     $("paste").value = "";
     ["step-map","step-verify","step-slips","export"].forEach(hide);
     state = {columns:[], dataRows:[], persons:[], okCount:0, errCount:0};
