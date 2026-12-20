@@ -297,5 +297,28 @@ const singleList = await P.listXlsxSheets(P.buildZip(xlsxFiles));
 t("单工作表清单只有一张", singleList.length === 1 && singleList[0].name === "工资表",
   JSON.stringify(singleList));
 
+// --- 18. 敏感列自动忽略（身份证/银行卡/账号不进工资条） ---
+t("身份证编号不被误认成工号", P.guessRole("身份证编号", []) === "ignore"
+  && P.guessRole("身份证号", []) === "ignore");
+t("银行卡/工资卡/开户行默认忽略", P.guessRole("银行卡号", []) === "ignore"
+  && P.guessRole("工资卡号", []) === "ignore" && P.guessRole("开户银行", []) === "ignore");
+t("社保/公积金账号不被误认成扣款", P.guessRole("社保账号", []) === "ignore"
+  && P.guessRole("公积金账号", []) === "ignore" && P.guessRole("社保卡号", []) === "ignore");
+t("手机号/联系电话/邮箱/住址默认忽略", P.guessRole("手机号", []) === "ignore"
+  && P.guessRole("联系电话", []) === "ignore" && P.guessRole("电子邮箱", []) === "ignore"
+  && P.guessRole("家庭住址", []) === "ignore");
+t("电话补贴仍是应发、社保仍是扣款（不误伤）", P.guessRole("电话补贴", []) === "income"
+  && P.guessRole("社保", []) === "deduct" && P.guessRole("公积金", []) === "deduct");
+const sensCols = ["姓名", "工号", "身份证编号", "银行卡号", "基本工资", "社保", "实发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const sensRes = P.verifyRows(sensCols, [["吴十", "009", "110101199001011234", "6222020200012345678", "6000", "800", "5200"]]);
+t("带敏感列的一行验算通过且工号是真工号", sensRes.okCount === 1 && sensRes.persons[0].code === "009",
+  JSON.stringify(sensRes.persons[0].errors));
+const sensSlip = P.slipHTML(sensRes.persons[0], meta);
+t("工资条不含身份证号与银行卡号", !sensSlip.includes("110101199001011234")
+  && !sensSlip.includes("6222020200012345678"));
+t("核对表不含身份证号与银行卡号", !P.checkCSV(sensRes.persons).includes("110101199001011234")
+  && !P.checkCSV(sensRes.persons).includes("6222020200012345678"));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
