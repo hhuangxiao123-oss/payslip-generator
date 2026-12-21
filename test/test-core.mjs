@@ -320,5 +320,26 @@ t("工资条不含身份证号与银行卡号", !sensSlip.includes("110101199001
 t("核对表不含身份证号与银行卡号", !P.checkCSV(sensRes.persons).includes("110101199001011234")
   && !P.checkCSV(sensRes.persons).includes("6222020200012345678"));
 
+// --- 19. 考勤信息列只显示不算钱（请假天数/加班小时不带偏验算） ---
+t("请假天数/迟到次数认作考勤信息不是扣款", P.guessRole("请假天数", []) === "info"
+  && P.guessRole("迟到次数", []) === "info" && P.guessRole("缺勤天数", []) === "info");
+t("加班小时/出勤天数/绩效系数认作考勤信息不是应发", P.guessRole("加班小时", []) === "info"
+  && P.guessRole("出勤天数", []) === "info" && P.guessRole("应出勤天数", []) === "info"
+  && P.guessRole("绩效系数", []) === "info");
+t("加班费/请假扣款/小时工资仍是钱（不误伤）", P.guessRole("加班费", []) === "income"
+  && P.guessRole("请假扣款", []) === "deduct" && P.guessRole("小时工资", []) === "income");
+const infoCols = ["姓名", "应出勤天数", "实际出勤", "请假天数", "加班小时", "基本工资", "加班费", "社保", "应发合计", "扣款合计", "实发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const infoRes = P.verifyRows(infoCols, [["郑十一", "22", "20", "2", "10", "6000", "500", "800", "6500", "800", "5700"]]);
+t("带考勤列的一行验算通过（天数/小时不进金额）", infoRes.okCount === 1 && infoRes.errCount === 0,
+  JSON.stringify(infoRes.persons[0].errors));
+t("考勤信息记入 infoItems", infoRes.persons[0].infoItems.length === 4
+  && infoRes.persons[0].infoItems.some((it) => it.label === "请假天数" && it.value === "2"),
+  JSON.stringify(infoRes.persons[0].infoItems));
+const infoSlip = P.slipHTML(infoRes.persons[0], meta);
+t("工资条显示考勤信息且实发正确", infoSlip.includes("出勤天数") && infoSlip.includes("请假天数")
+  && infoSlip.includes("5,700.00"));
+t("手动改成考勤信息角色也生效", P.resolveRole("自定义列", [], {"自定义列":"info"}) === "info");
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

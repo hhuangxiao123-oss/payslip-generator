@@ -229,7 +229,7 @@ footer b{color:var(--ink)}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）、表末的“合计/总计”汇总行和中间的部门分组行/空行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。部门/岗位和备注列会显示在工资条上。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）、表末的“合计/总计”汇总行和中间的部门分组行/空行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。部门/岗位和备注列会显示在工资条上；出勤天数、请假天数、加班小时等考勤列只显示、不算钱，不会把验算带偏。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -274,7 +274,7 @@ footer b{color:var(--ink)}
  * DOM 部分只在 document 存在时初始化。数据全程只在浏览器本地处理。 */
 const ROOT = typeof window !== "undefined" ? window : globalThis;
 
-const ROLE_LABEL = {name:"姓名",code:"工号",dept:"部门/岗位",income:"应发项目",deduct:"扣款项目",incomeTotal:"应发合计",deductTotal:"扣款合计",net:"实发",note:"备注（显示在条上）",ignore:"忽略"};
+const ROLE_LABEL = {name:"姓名",code:"工号",dept:"部门/岗位",info:"考勤信息（显示在条上）",income:"应发项目",deduct:"扣款项目",incomeTotal:"应发合计",deductTotal:"扣款合计",net:"实发",note:"备注（显示在条上）",ignore:"忽略"};
 
 /* ---------- 解析：自动识别 TSV（Excel 粘贴）或 CSV ---------- */
 function parseDelimited(text){
@@ -386,6 +386,11 @@ function guessRole(header, samples){
   if(/工号|员工号|员工编号|编号|工牌/i.test(h)) return "code";
   if(/部门|岗位名称|职位名称|职务名称/.test(h) || h === "岗位" || h === "职位") return "dept";
   if(/^备注|^说明$|备注说明/.test(h)) return "note";
+  /* 考勤类列不是钱：请假天数 2 会被下面的“请假”误认成扣 2 元、加班小时 10 会被
+   * “加班”误认成应发 10 元，把本来对的数算错标红。只显示在条上、不参与验算；
+   * 带费/工资/金额的是钱（加班费、小时工资），不拦。 */
+  if((/天数|次数|小时|时长|工时|系数|比例/.test(h) || /^应出勤|^实际出勤|^出勤$/.test(h))
+     && !/费|工资|金额|薪资|单价/.test(h)) return "info";
   if(/应发合计|应发总额|应发总计|应发工资|应付合计/.test(h)) return "incomeTotal";
   if(/扣款合计|扣除合计|扣款总额|代扣合计|扣除总额|扣款总计|扣除总计|应扣合计|应扣总计|代扣总计/.test(h)) return "deductTotal";
   if(/实发|到手|实领|净发/.test(h)) return "net";
@@ -439,7 +444,7 @@ function verifyRows(columns, dataRows){
   dataRows.forEach(function(row, idx){
     const rowNo = idx + 1;
     const p = {rowNo:rowNo, name:"", code:"", dept:"", note:"", hasMoney:false,
-               incomeItems:[], deductItems:[],
+               incomeItems:[], deductItems:[], infoItems:[],
                incomeTotal:null, deductTotal:null, net:null, errors:[], warnings:[]};
     columns.forEach(function(col, j){
       const raw = row[j] == null ? "" : row[j];
@@ -448,6 +453,7 @@ function verifyRows(columns, dataRows){
       else if(role === "code"){ p.code = String(raw).trim(); }
       else if(role === "dept"){ if(String(raw).trim()) p.dept = String(raw).trim(); }
       else if(role === "note"){ const v = String(raw).trim(); if(v) p.note = p.note ? p.note + "；" + v : v; }
+      else if(role === "info"){ const v = String(raw).trim(); if(v) p.infoItems.push({label:col.header, value:v}); }
       else if(role === "income" || role === "deduct"){
         const m = parseMoney(raw);
         if(!m.valid){ p.errors.push(col.header + " 金额无法识别：“" + raw + "”"); }
@@ -594,7 +600,8 @@ function slipHTML(p, meta){
     "@media print{body{background:#fff;padding:0}.slip{box-shadow:none;border:1px solid #999;border-radius:0;max-width:none}}</style></head><body>" +
     "<div class=\"slip\"><div class=\"head\"><h1>" + esc(meta.company) + " 工资条</h1><div class=\"rule\"></div></div>" +
     "<div class=\"meta\">" + mi("姓名", p.name) + (p.code ? mi("工号", p.code) : "") +
-    (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", meta.month) + "</div>" +
+    (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", meta.month) +
+    (p.infoItems || []).map(function(it){ return mi(it.label, it.value); }).join("") + "</div>" +
     "<table><thead><tr><th>项目</th><th class=\"amt\">金额（元）</th></tr></thead><tbody>" + rows.join("") +
     "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
     "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
@@ -951,7 +958,8 @@ function renderSlips(){
     div.innerHTML =
       "<div class=\"slip-head\"><h3>" + esc(m.company) + " 工资条</h3><div class=\"slip-rule\"></div></div>" +
       "<div class=\"slip-meta\">" + mi("姓名", p.name) + (p.code ? mi("工号", p.code) : "") +
-      (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", m.month) + "</div>" +
+      (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", m.month) +
+      (p.infoItems || []).map(function(it){ return mi(it.label, it.value); }).join("") + "</div>" +
       (p.ok
         ? "<p class=\"oktag\">✓ 校验通过</p>"
         : "<p class=\"errbox\">✕ 校验不通过，未进入打印与打包：<br>" + esc(p.errors.join("；")) + "</p>") +
