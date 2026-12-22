@@ -341,5 +341,36 @@ t("工资条显示考勤信息且实发正确", infoSlip.includes("出勤天数"
   && infoSlip.includes("5,700.00"));
 t("手动改成考勤信息角色也生效", P.resolveRole("自定义列", [], {"自定义列":"info"}) === "info");
 
+// --- 20. 简化总表：只有合计没明细 / 缺一侧（不拿 0 对合计误标红） ---
+const totalsCols = ["姓名", "工号", "应发合计", "扣款合计", "实发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const totalsRes = P.verifyRows(totalsCols, [["周一", "101", "8000", "800", "7200"], ["吴二", "102", "8000", "800", "7100"]]);
+t("只有合计没明细：对的通过、实发错的仍标红", totalsRes.okCount === 1 && totalsRes.errCount === 1
+  && totalsRes.persons[1].errors.some((e) => e.includes("实发不符")),
+  JSON.stringify(totalsRes.persons.map((p) => p.errors)));
+t("只有合计时条上三数齐全且不标推算", (() => { const s = P.slipHTML(totalsRes.persons[0], meta);
+  return s.includes("8,000.00") && s.includes("-800.00") && s.includes("7,200.00") && !s.includes("推算"); })());
+const noDeductCols = ["姓名", "应发合计", "实发"].map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const noDeductRes = P.verifyRows(noDeductCols, [["郑三", "8000", "7200"]]);
+t("只有应发+实发：不标红但提醒无法验算", noDeductRes.okCount === 1
+  && noDeductRes.persons[0].warnings.some((w) => w.includes("无法验算")),
+  JSON.stringify(noDeductRes.persons[0]));
+t("缺扣款侧时扣款合计推算补齐并标注", (() => { const s = P.slipHTML(noDeductRes.persons[0], meta);
+  return s.includes("扣款合计（推算）") && s.includes("-800.00") && !s.includes("-0.00"); })());
+const netOnlyCols = ["姓名", "实发"].map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const netOnlyRes = P.verifyRows(netOnlyCols, [["王四", "7200"]]);
+t("只有实发：通过+提醒，条上不印假的合计行", netOnlyRes.okCount === 1
+  && netOnlyRes.persons[0].warnings.length === 1
+  && !P.slipHTML(netOnlyRes.persons[0], meta).includes("应发合计"),
+  JSON.stringify(netOnlyRes.persons[0].warnings));
+const blankItemCols = ["姓名", "基本工资", "应发合计", "扣款合计", "实发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const blankItemRes = P.verifyRows(blankItemCols, [["冯五", "", "8000", "800", "7200"]]);
+t("明细列在但整行空白仍报错（不被简化逻辑放过）", blankItemRes.errCount === 1
+  && blankItemRes.persons[0].errors.some((e) => e.includes("应发合计不符")),
+  JSON.stringify(blankItemRes.persons[0].errors));
+t("核对表缺一侧时推算值入表", P.checkCSV(noDeductRes.persons).includes("8,000.00,800.00,7,200.00"),
+  P.checkCSV(noDeductRes.persons));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

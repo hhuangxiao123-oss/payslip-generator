@@ -229,7 +229,7 @@ footer b{color:var(--ink)}
 <h2><span class="step">4</span>逐人验算</h2>
 <div id="verify-summary"></div>
 <ul class="errlist" id="verify-errors"></ul>
-<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）、表末的“合计/总计”汇总行和中间的部门分组行/空行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。部门/岗位和备注列会显示在工资条上；出勤天数、请假天数、加班小时等考勤列只显示、不算钱，不会把验算带偏。</p>
+<p class="hint">验算规则（按分取整，避免小数误差）：应发项目之和 = 应发合计；扣款项目之和 = 扣款合计；应发合计 − 扣款合计 = 实发。任何一项对不上，该人标红、不进入打印与打包，请修正数据后重新生成。表头上方的标题行（如“XX公司11月工资表”）、表末的“合计/总计”汇总行和中间的部门分组行/空行都会自动跳过，不用先删；金额里的“- / —”占位按 0 处理，扣款写成负数（如社保 -800）也能认。部门/岗位和备注列会显示在工资条上；出勤天数、请假天数、加班小时等考勤列只显示、不算钱，不会把验算带偏。只有合计、没有明细列的简化总表也能用；缺扣款（或应发）一侧时实发无法验算，会提醒自行核对，条上缺的那行合计会标注“推算”。</p>
 </section>
 
 <section class="card hidden" id="step-slips">
@@ -440,6 +440,11 @@ function isSummaryName(name){
 function verifyRows(columns, dataRows){
   const persons = [];
   const skipped = [];
+  /* 简化总表可能只有合计、没有明细列（小公司常见），或只有应发+实发、没扣款列。
+   * 没有明细列时不能拿 0 去对合计，否则全员误标红；缺一侧时实发无从验算，
+   * 只提醒自行核对，不标红。明细列在、但某人整行空白的，照旧报错。 */
+  const hasIncomeCols = columns.some(function(c){ return c.role === "income"; });
+  const hasDeductCols = columns.some(function(c){ return c.role === "deduct"; });
   const seen = {}; /* 姓名|工号 -> 行号 */
   dataRows.forEach(function(row, idx){
     const rowNo = idx + 1;
@@ -481,14 +486,20 @@ function verifyRows(columns, dataRows){
     const incomeSum = p.incomeItems.reduce(function(a, it){ return a + it.cents; }, 0);
     const deductSum = p.deductItems.reduce(function(a, it){ return a + it.cents; }, 0);
     p.incomeSum = incomeSum; p.deductSum = deductSum;
-    if(p.incomeTotal != null && incomeSum !== p.incomeTotal)
+    p.hasIncomeCols = hasIncomeCols; p.hasDeductCols = hasDeductCols;
+    if(hasIncomeCols && p.incomeTotal != null && incomeSum !== p.incomeTotal)
       p.errors.push("应发合计不符：按明细合计应为 " + fmt(incomeSum) + "，表里是 " + fmt(p.incomeTotal) + "，差 " + fmt(incomeSum - p.incomeTotal));
-    if(p.deductTotal != null && deductSum !== p.deductTotal)
+    if(hasDeductCols && p.deductTotal != null && deductSum !== p.deductTotal)
       p.errors.push("扣款合计不符：按明细合计应为 " + fmt(deductSum) + "，表里是 " + fmt(p.deductTotal) + "，差 " + fmt(deductSum - p.deductTotal));
-    if(p.net != null){
+    const incomeKnown = p.incomeTotal != null || hasIncomeCols;
+    const deductKnown = p.deductTotal != null || hasDeductCols;
+    if(p.net != null && incomeKnown && deductKnown){
       const expected = (p.incomeTotal != null ? p.incomeTotal : incomeSum) - (p.deductTotal != null ? p.deductTotal : deductSum);
       if(expected !== p.net)
         p.errors.push("实发不符：按表计算应为 " + fmt(expected) + "，表里是 " + fmt(p.net) + "，差 " + fmt(p.net - expected));
+    } else if(p.net != null){
+      p.warnings.push("表里缺" + (!incomeKnown && !deductKnown ? "应发与扣款" : !incomeKnown ? "应发" : "扣款") +
+        "明细/合计，实发无法验算，请自行核对（也检查列映射有没有漏认）");
     }
     if(p.name){
       const key = p.name + "|" + p.code;
@@ -567,14 +578,36 @@ function buildZip(files){
   return out;
 }
 
+/* 条上三个数怎么来：优先表里的合计，其次明细加总；一侧缺失但另两侧都在时
+ * 推算补齐并标注“推算”（如只有应发合计+实发，扣款合计 = 应发 − 实发），
+ * 不能印个 -0.00 让条上账面对不上；推不出的那行干脆不显示。 */
+function slipAmounts(p){
+  const hasIncome = p.hasIncomeCols != null ? p.hasIncomeCols : p.incomeItems.length > 0;
+  const hasDeduct = p.hasDeductCols != null ? p.hasDeductCols : p.deductItems.length > 0;
+  let income = p.incomeTotal != null ? p.incomeTotal : (hasIncome ? p.incomeSum : null);
+  let deduct = p.deductTotal != null ? p.deductTotal : (hasDeduct ? p.deductSum : null);
+  let net = p.net;
+  let incomeImplied = false, deductImplied = false;
+  if(income == null && net != null && deduct != null){ income = net + deduct; incomeImplied = true; }
+  if(deduct == null && net != null && income != null){ deduct = income - net; deductImplied = true; }
+  if(net == null) net = (income || 0) - (deduct || 0);
+  return {income:income, deduct:deduct, net:net,
+          incomeImplied:incomeImplied, deductImplied:deductImplied};
+}
+function subtotalRows(a){
+  return (a.income != null
+      ? "<tr class=\"subtotal\"><td>应发合计" + (a.incomeImplied ? "（推算）" : "") + "</td><td class=\"amt\">" + fmt(a.income) + "</td></tr>" : "")
+    + (a.deduct != null
+      ? "<tr class=\"subtotal\"><td>扣款合计" + (a.deductImplied ? "（推算）" : "") + "</td><td class=\"amt\">-" + fmt(a.deduct) + "</td></tr>" : "");
+}
+
 /* ---------- 单人工资条 HTML（ZIP 里每人一个文件） ---------- */
 function slipHTML(p, meta){
   const rows = [];
   p.incomeItems.forEach(function(it){ rows.push("<tr><td>" + esc(it.label) + "</td><td class=\"amt\">" + fmt(it.cents) + "</td></tr>"); });
   p.deductItems.forEach(function(it){ rows.push("<tr class=\"ded\"><td>" + esc(it.label) + "</td><td class=\"amt\">-" + fmt(it.cents) + "</td></tr>"); });
-  const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
-  const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
-  const net = p.net != null ? p.net : income - deduct;
+  const a = slipAmounts(p);
+  const net = a.net;
   const mi = function(k, v){ return "<span class=\"mi\"><span class=\"k\">" + k + "</span><span class=\"v\">" + esc(v) + "</span></span>"; };
   return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
@@ -603,8 +636,7 @@ function slipHTML(p, meta){
     (p.dept ? mi("部门/岗位", p.dept) : "") + mi("发薪月份", meta.month) +
     (p.infoItems || []).map(function(it){ return mi(it.label, it.value); }).join("") + "</div>" +
     "<table><thead><tr><th>项目</th><th class=\"amt\">金额（元）</th></tr></thead><tbody>" + rows.join("") +
-    "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
-    "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
+    subtotalRows(a) +
     "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
     "<p class=\"words\"><span class=\"k\">大写</span><span class=\"v\">" + amountWords(net) + "</span></p>" +
     (p.note ? "<p class=\"note\">备注：" + esc(p.note) + "</p>" : "") +
@@ -613,11 +645,11 @@ function slipHTML(p, meta){
 function checkCSV(persons){
   const lines = ["\uFEFF姓名,工号,部门/岗位,应发合计,扣款合计,实发,校验结果"];
   persons.forEach(function(p){
-    const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
-    const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
-    const net = p.net != null ? p.net : income - deduct;
+    const a = slipAmounts(p);
     const res = p.ok ? "通过" : "不通过：" + p.errors.join("；");
-    lines.push([p.name, p.code, "\"" + String(p.dept || "").replace(/"/g, "\"\"") + "\"", fmt(income), fmt(deduct), fmt(net), "\"" + res.replace(/"/g, "\"\"") + "\""].join(","));
+    lines.push([p.name, p.code, "\"" + String(p.dept || "").replace(/"/g, "\"\"") + "\"",
+      a.income != null ? fmt(a.income) : "", a.deduct != null ? fmt(a.deduct) : "", fmt(a.net),
+      "\"" + res.replace(/"/g, "\"\"") + "\""].join(","));
   });
   return lines.join("\n");
 }
@@ -807,7 +839,7 @@ ROOT.Payslip = {parseDelimited:parseDelimited, parseMoney:parseMoney, fmt:fmt, a
   pickSheetIndex:pickSheetIndex, rowsToTsv:rowsToTsv, parseSharedStrings:parseSharedStrings, sheetXmlToRows:sheetXmlToRows,
   isPageBreak:isPageBreak, defaultMonth:defaultMonth,
   guessRole:guessRole, resolveRole:resolveRole, findHeaderRow:findHeaderRow, splitTable:splitTable,
-  isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML,
+  isSummaryName:isSummaryName, verifyRows:verifyRows, buildZip:buildZip, slipHTML:slipHTML, slipAmounts:slipAmounts,
   checkCSV:checkCSV, ROLE_LABEL:ROLE_LABEL, crc32:crc32};
 /* ---------- 界面 ---------- */
 const DEMO_TSV = [
@@ -879,32 +911,32 @@ function verifyAndRender(){
       ? " 已自动跳过表头上方的 " + state.titleRows + " 行标题行。" : "")
     + (res.skipped && res.skipped.length
       ? " 已自动跳过 " + res.skipped.length + " 行汇总/分组/空行（" + res.skipped.map(function(s){ return s.name; }).join("、") + "），不生成工资条。" : "");
+  const warnPersons = res.persons.filter(function(p){ return p.ok && p.warnings.length; });
   if(res.persons.length === 0){
     sum.className = "summary bad"; sum.textContent = "没有读到有效数据行，请检查粘贴内容。";
-    $("verify-errors").innerHTML = "";
   } else if(res.errCount === 0){
     sum.className = "summary ok";
-    sum.textContent = "共 " + res.persons.length + " 人，全部校验通过，可以打印或打包。" + skipNote;
-    $("verify-errors").innerHTML = "";
+    sum.textContent = "共 " + res.persons.length + " 人，全部校验通过，可以打印或打包。" +
+      (warnPersons.length ? "其中 " + warnPersons.length + " 人有提醒，请看下方。" : "") + skipNote;
   } else {
     sum.className = "summary bad";
     sum.textContent = "共 " + res.persons.length + " 人，其中 " + res.okCount + " 人通过，" + res.errCount + " 人有误（已标红，不进入打印与打包）。" + skipNote;
-    const ul = $("verify-errors");
-    ul.innerHTML = "";
-    res.persons.filter(function(p){ return !p.ok; }).forEach(function(p){
-      const li = document.createElement("li");
-      li.innerHTML = "<span class=\"who\"></span>";
-      li.firstChild.textContent = (p.name || "第 " + p.rowNo + " 行") + "：";
-      li.appendChild(document.createTextNode(" " + p.errors.join("；")));
-      ul.appendChild(li);
-    });
-    res.persons.filter(function(p){ return p.ok && p.warnings.length; }).forEach(function(p){
-      const li = document.createElement("li");
-      li.className = "warn";
-      li.textContent = (p.name || "第 " + p.rowNo + " 行") + "提醒：" + p.warnings.join("；");
-      ul.appendChild(li);
-    });
   }
+  const ul = $("verify-errors");
+  ul.innerHTML = "";
+  res.persons.filter(function(p){ return !p.ok; }).forEach(function(p){
+    const li = document.createElement("li");
+    li.innerHTML = "<span class=\"who\"></span>";
+    li.firstChild.textContent = (p.name || "第 " + p.rowNo + " 行") + "：";
+    li.appendChild(document.createTextNode(" " + p.errors.join("；")));
+    ul.appendChild(li);
+  });
+  warnPersons.forEach(function(p){
+    const li = document.createElement("li");
+    li.className = "warn";
+    li.textContent = (p.name || "第 " + p.rowNo + " 行") + "提醒：" + p.warnings.join("；");
+    ul.appendChild(li);
+  });
   show("step-verify");
   renderSlips();
   show("step-slips");
@@ -948,9 +980,8 @@ function renderSlips(){
     const div = document.createElement("div");
     div.className = "slip" + (p.ok ? "" : " error") +
       (p.ok && isPageBreak(okIndex, perPage, totalOk) ? " pb" : "");
-    const income = p.incomeTotal != null ? p.incomeTotal : p.incomeSum;
-    const deduct = p.deductTotal != null ? p.deductTotal : p.deductSum;
-    const net = p.net != null ? p.net : income - deduct;
+    const a = slipAmounts(p);
+    const net = a.net;
     let rows = "";
     p.incomeItems.forEach(function(it){ rows += "<tr><td>" + esc(it.label) + "</td><td class=\"amt\">" + fmt(it.cents) + "</td></tr>"; });
     p.deductItems.forEach(function(it){ rows += "<tr class=\"ded\"><td>" + esc(it.label) + "</td><td class=\"amt\">-" + fmt(it.cents) + "</td></tr>"; });
@@ -964,8 +995,7 @@ function renderSlips(){
         ? "<p class=\"oktag\">✓ 校验通过</p>"
         : "<p class=\"errbox\">✕ 校验不通过，未进入打印与打包：<br>" + esc(p.errors.join("；")) + "</p>") +
       "<table><thead><tr><th>项目</th><th class=\"amt\">金额（元）</th></tr></thead><tbody>" + rows +
-      "<tr class=\"subtotal\"><td>应发合计</td><td class=\"amt\">" + fmt(income) + "</td></tr>" +
-      "<tr class=\"subtotal\"><td>扣款合计</td><td class=\"amt\">-" + fmt(deduct) + "</td></tr>" +
+      subtotalRows(a) +
       "<tr class=\"net\"><td>实发工资</td><td class=\"amt\"><span class=\"cur\">¥</span>" + fmt(net) + "</td></tr></tbody></table>" +
       (p.ok ? "<p class=\"words\"><span class=\"k\">大写</span><span class=\"v\">" + amountWords(net) + "</span></p>" : "") +
       (p.ok ? "" : "<p class=\"excluded\">此张有误 · 不打印不打包</p>") +
