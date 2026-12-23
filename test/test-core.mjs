@@ -372,5 +372,29 @@ t("明细列在但整行空白仍报错（不被简化逻辑放过）", blankIte
 t("核对表缺一侧时推算值入表", P.checkCSV(noDeductRes.persons).includes("8,000.00,800.00,7,200.00"),
   P.checkCSV(noDeductRes.persons));
 
+// --- 21. 合计列别名：应发金额/扣款金额/工资总额/税后工资等 ---
+t("应发金额/扣款金额认作合计不认作明细",
+  P.guessRole("应发金额", []) === "incomeTotal" && P.guessRole("扣款金额", []) === "deductTotal"
+  && P.guessRole("本月应发金额", []) === "incomeTotal");
+t("工资总额/税前工资/应得合计认作应发合计",
+  P.guessRole("工资总额", []) === "incomeTotal" && P.guessRole("税前工资", []) === "incomeTotal"
+  && P.guessRole("应得合计", []) === "incomeTotal");
+t("税后工资/到账金额认作实发",
+  P.guessRole("税后工资", []) === "net" && P.guessRole("到账金额", []) === "net");
+t("其他扣款金额仍是扣款明细不误认合计", P.guessRole("其他扣款金额", []) === "deduct");
+t("员工/职工认作姓名列、员工ID认作工号",
+  P.guessRole("员工", []) === "name" && P.guessRole("职工", []) === "name"
+  && P.guessRole("员工ID", []) === "code");
+const aliasCols = ["员工", "基本工资", "绩效奖金", "社保", "应发金额", "扣款金额", "税后工资"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const aliasRes = P.verifyRows(aliasCols, [
+  ["孙六", "6000", "2000", "800", "8000", "800", "7200"],
+  ["李七", "6000", "2000", "800", "8000", "800", "7100"],
+]);
+t("别名合计表：对的通过、实发错的标红（合计不重复进账）",
+  aliasRes.okCount === 1 && aliasRes.errCount === 1
+  && aliasRes.persons[1].errors.some((e) => e.includes("实发不符")),
+  JSON.stringify(aliasRes.persons.map((p) => p.errors)));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);
