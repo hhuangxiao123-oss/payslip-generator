@@ -396,5 +396,28 @@ t("别名合计表：对的通过、实发错的标红（合计不重复进账�
   && aliasRes.persons[1].errors.some((e) => e.includes("实发不符")),
   JSON.stringify(aliasRes.persons.map((p) => p.errors)));
 
+// --- 22. 表头带排版空格/换行/BOM：姓 名、应发 合计、实 发 ---
+t("空格表头认得出姓名/合计/实发",
+  P.guessRole("姓 名", []) === "name" && P.guessRole("应发 合计", []) === "incomeTotal"
+  && P.guessRole("实 发", []) === "net" && P.guessRole("岗 位", []) === "dept");
+t("换行/全角空格表头认得出",
+  P.guessRole("应发\n合计", []) === "incomeTotal" && P.guessRole("基本　工资", []) === "income"
+  && P.guessRole("扣款\t合计", []) === "deductTotal");
+t("BOM 首列表头认得出姓名", P.guessRole("\uFEFF姓名", []) === "name");
+t("敏感列带空格仍先拦下", P.guessRole("身份证 编号", []) === "ignore");
+t("记住的映射跨空格写法命中",
+  P.resolveRole("实发", [], {"实 发":"ignore"}) === "ignore"
+  && P.resolveRole("实 发", [], {"实发":"net"}) === "net");
+const spacedCols = ["姓 名", "基本 工资", "社 保", "应发 合计", "扣款 合计", "实 发"]
+  .map((h) => ({ header: h, role: P.guessRole(h, []) }));
+const spacedRes = P.verifyRows(spacedCols, [
+  ["孙六", "6000", "800", "6000", "800", "5200"],
+  ["李七", "6000", "800", "6000", "800", "5100"],
+]);
+t("空格表头整表：对的通过、实发错的标红",
+  spacedRes.okCount === 1 && spacedRes.errCount === 1
+  && spacedRes.persons[1].errors.some((e) => e.includes("实发不符")),
+  JSON.stringify(spacedRes.persons.map((p) => p.errors)));
+
 console.log("\n共 " + (pass + fail) + " 项，通过 " + pass + "，失败 " + fail);
 process.exit(fail ? 1 : 0);

@@ -376,8 +376,13 @@ function esc(s){
 }
 
 /* ---------- 列角色自动识别 ---------- */
+/* Excel 表头常带排版空格或换行（“姓 名”“应发 合计”“实\n发”、全角空格），
+ * CSV 首列还可能带 BOM。识别前统一去掉，否则姓名/合计/实发全认不出、整表卡住。 */
+function normalizeHeader(header){
+  return String(header == null ? "" : header).replace(/^\uFEFF/, "").replace(/[\s　]+/g, "");
+}
 function guessRole(header, samples){
-  const h = String(header == null ? "" : header).trim();
+  const h = normalizeHeader(header);
   /* 敏感列先拦下：总表常带身份证/银行卡/账号列供发薪打款，绝不能自动认进工资条
    * （“身份证编号”会被下面的“编号”误认成工号印到条上，“社保账号”会被误认成扣款）。
    * 默认忽略、不显示、不进打印/ZIP/核对表；确需显示时用户可手动改映射。 */
@@ -406,9 +411,16 @@ function guessRole(header, samples){
 /* 手动改过的映射优先于自动识别：saved 是 {列名: 角色}，只认合法角色值 */
 function resolveRole(header, samples, saved){
   const h = String(header == null ? "" : header).trim();
-  if(saved && Object.prototype.hasOwnProperty.call(saved, h)){
-    const r = saved[h];
-    if(Object.prototype.hasOwnProperty.call(ROLE_LABEL, r)) return r;
+  if(saved){
+    /* 记住的映射按去空格后的列名对：上月存的是“实 发”、这月表头写“实发”也要命中 */
+    const hn = normalizeHeader(header);
+    const keys = Object.keys(saved);
+    for(let i = 0; i < keys.length; i++){
+      if(keys[i] === h || normalizeHeader(keys[i]) === hn){
+        const r = saved[keys[i]];
+        if(Object.prototype.hasOwnProperty.call(ROLE_LABEL, r)) return r;
+      }
+    }
   }
   return guessRole(header, samples);
 }
@@ -967,7 +979,7 @@ function loadSavedRoles(){
 function saveRole(header, role){
   try{
     const map = loadSavedRoles();
-    map[String(header).trim()] = role;
+    map[normalizeHeader(header)] = role;
     localStorage.setItem(MAP_KEY, JSON.stringify(map));
   }catch(e){ /* 隐私模式等存不了就跳过，不影响使用 */ }
 }
